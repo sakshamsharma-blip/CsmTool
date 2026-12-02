@@ -96,6 +96,9 @@ export default function InboxUpdatesView({ segment, embedded = false, labs: allL
   entries.forEach((g) => { if (!byLab[g.labId]) { byLab[g.labId] = []; groups.push(g.labId); } byLab[g.labId].push(g); });
   const unreadOf = (g) => g.rows.some(unreadFor);
   const unreadCount = entries.filter(unreadOf).length;
+  // Unread changes the filters hide stay reachable (Dec 2 2026), like on Check-ins & Visits.
+  const shownRowIds = new Set(entries.flatMap((g) => g.rows.map((r) => r.id)));
+  const hiddenUnread = groupBursts(mine.filter((r) => unreadFor(r) && !shownRowIds.has(r.id)));
 
   async function doMarkRead(gs) {
     const ids = gs.flatMap((g) => g.rows).filter(unreadFor).map((r) => r.id);
@@ -156,6 +159,13 @@ export default function InboxUpdatesView({ segment, embedded = false, labs: allL
         </span>
       </div>
 
+      {hiddenUnread.length > 0 && (
+        <div className="ib-hidden-note">
+          <b>{hiddenUnread.length} unread</b> {hiddenUnread.length === 1 ? "entry isn't" : "entries aren't"} shown with these filters.
+          <button type="button" className="fb-link" onClick={() => { setQ(""); setFKind(""); setFLab(""); setRange("all"); setUnreadOnly(true); }}>Show {hiddenUnread.length === 1 ? "it" : "them"}</button>
+          <button type="button" className="fb-link" onClick={() => doMarkRead(hiddenUnread)}>Mark {hiddenUnread.length === 1 ? "it" : "them"} read</button>
+        </div>
+      )}
       {!groups.length && <div className="table-card" style={{ padding: 24, color: "var(--text-faint)", fontSize: 13 }}>{unreadOnly ? "Nothing unread in this date range — you're all caught up." : `No ${seg.label.toLowerCase()} changes match these filters${range !== "all" ? " — try a longer date range" : ""}.`}</div>}
       {groups.slice(0, 60).map((labId) => {
         const items = byLab[labId];

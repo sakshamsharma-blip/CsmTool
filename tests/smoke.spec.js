@@ -410,6 +410,12 @@ test("Inbox: Lead sees team check-ins / visits, opens one and it becomes read", 
   await expect(page.getByLabel("From")).toBeVisible();
   await page.getByLabel("Check-in sentiment").selectOption("At Risk");
   await page.getByLabel("Lab health").selectOption("Needs Attention");
+  // Unread entries hidden by the filters stay reachable: a note offers to show them or mark them read.
+  await page.getByLabel("Date range").selectOption("today");
+  const note = page.locator(".ib-hidden-note");
+  await expect(note).toContainText(/\d+ unread/);
+  await note.getByRole("button", { name: /Mark (it|them) read/ }).click();
+  await expect(note).toHaveCount(0);
   // A plain CSM gets the Inbox too — their own labs only, no Team View.
   await page.locator(".csm-switcher").selectOption("Aditi");
   await nav(page, "Inbox");

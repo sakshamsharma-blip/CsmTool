@@ -94,6 +94,10 @@ export default function InboxView({ labs: allLabs, modules = [], viewer, idByNam
   const byLab = {};
   list.forEach((v) => { if (!byLab[v.labId]) { byLab[v.labId] = []; groups.push(v.labId); } byLab[v.labId].push(v); });
   const unreadCount = list.filter((v) => unreadFor(v)).length;
+  // Unread entries the filters hide (e.g. a check-in logged today but dated before the date range — backdated). The sidebar
+  // badge counts them, so they must stay reachable (Dec 2 2026): a note offers to show them or mark them read.
+  const shownIds = new Set(list.map((v) => v.id));
+  const hiddenUnread = visits.filter((v) => scopedIds.has(v.labId) && unreadFor(v) && !shownIds.has(v.id));
 
   async function doMarkRead(items) {
     const ids = items.filter((v) => isUnread(v, reads)).map((v) => v.id);
@@ -146,6 +150,13 @@ export default function InboxView({ labs: allLabs, modules = [], viewer, idByNam
         </span>
       </div>
 
+      {hiddenUnread.length > 0 && (
+        <div className="ib-hidden-note">
+          <b>{hiddenUnread.length} unread</b> {hiddenUnread.length === 1 ? "entry isn't" : "entries aren't"} shown with these filters — usually a check-in logged recently but dated earlier.
+          <button type="button" className="fb-link" onClick={() => { setQ(""); setFKind(""); setFSent(""); setFHealth(""); setFLab(""); setRange("all"); setUnreadOnly(true); }}>Show {hiddenUnread.length === 1 ? "it" : "them"}</button>
+          <button type="button" className="fb-link" onClick={() => doMarkRead(hiddenUnread)}>Mark {hiddenUnread.length === 1 ? "it" : "them"} read</button>
+        </div>
+      )}
       {!groups.length && <div className="table-card" style={{ padding: 24, color: "var(--text-faint)", fontSize: 13 }}>{unreadOnly ? "Nothing unread in this date range — you're all caught up." : `No check-ins or visits match these filters${range !== "all" ? " — try a longer date range" : ""}.`}</div>}
       {groups.slice(0, 60).map((labId) => {
         const items = byLab[labId];
