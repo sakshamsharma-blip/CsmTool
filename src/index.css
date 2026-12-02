@@ -1123,3 +1123,12 @@ table.col-user-sized td:has(> input, > button, > select, > label), table.col-use
 .clear-filters{background:none; border:none; padding:4px 2px; font:inherit; font-size:12px; font-weight:600; color:var(--accent); cursor:pointer; white-space:nowrap; align-self:center;}
 .clear-filters:hover:not(:disabled){text-decoration:underline;}
 .clear-filters.is-idle{color:var(--text-faint); cursor:default; opacity:.7;}
+
+/* Expansion → Deals & Purchases tiles: 4 per row (8 tiles), One-time revenue is the last (Dec 2 2026) */
+.an-tiles.an-tiles-4{grid-template-columns:repeat(4, minmax(0,1fr));}
+@media (max-width: 640px){ .an-tiles.an-tiles-4{grid-template-columns:repeat(2, minmax(0,1fr));} }
+.ot-head{display:flex; align-items:center; gap:6px; flex-wrap:wrap;}
+.ot-head select{font:inherit; font-size:10.5px; text-transform:none; letter-spacing:0; padding:1px 4px; border:1px solid var(--border); border-radius:6px; background:var(--surface-2); color:var(--text-dim); max-width:150px;}
+.ot-dates{display:flex; gap:4px; margin-top:4px;}
+.ot-dates input{min-width:0; flex:1; padding:2px 4px; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:var(--text); font:inherit; font-size:11px;}
+.an-onetime{color:var(--text-faint); font-size:11px;}

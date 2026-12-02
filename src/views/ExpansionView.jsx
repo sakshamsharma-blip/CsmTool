@@ -50,6 +50,7 @@ export default function ExpansionView({ labs: allLabs, modules, plans, viewer, i
   const [fLab, setFLab] = useSessionState("expansion.fLab", "");
   const [fStatus, setFStatus] = useSessionState("expansion.fStatus", "");
   const [fKind, setFKind] = useSessionState("expansion.fKind", "");
+  const [fBilling, setFBilling] = useSessionState("expansion.fBilling", ""); // "", "Recurring", "One-time" (Dec 2 2026)
   const [q, setQ] = useSessionState("expansion.q", "");
   const [dealsView, setDealsView] = useSessionState("expansion.dealsView", "deals");
 
@@ -90,7 +91,8 @@ export default function ExpansionView({ labs: allLabs, modules, plans, viewer, i
 
   // The numbers above stay whole-portfolio; the type tabs and filters only narrow the list.
   const needle = q.trim().toLowerCase();
-  const filteredNoKind = scoped.filter((r) => (!fLab || r.labId === fLab) && (!fStatus || r.status === fStatus)
+  const billingOf = (r) => (r.billingType === "One-time" ? "One-time" : "Recurring"); // Feature purchases are always recurring
+  const filteredNoKind = scoped.filter((r) => (!fLab || r.labId === fLab) && (!fStatus || r.status === fStatus) && (!fBilling || billingOf(r) === fBilling)
     && (!needle || [r.title, labsById[r.labId]?.name, moduleName[r.moduleKey], labsById[r.labId]?.csm].some((v) => String(v || "").toLowerCase().includes(needle))));
   const shown = fKind ? filteredNoKind.filter((r) => r.kind === fKind) : filteredNoKind;
   const fmtDay = (d) => (d ? new Date(d + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "2-digit" }) : "—");
@@ -99,11 +101,11 @@ export default function ExpansionView({ labs: allLabs, modules, plans, viewer, i
   const native = (amount, lab) => fmtMoney(amount, lab.region);
 
   function download() {
-    const rows = [["Lab", "Title", "Type", "Module", "Monthly", "Annual", "Currency", "Monthly (INR)", "Annual (INR)", "Status", "Trial", "Stage", "Won / purchased", "Expected live", "Lost on", "Owner", "Notes"]];
+    const rows = [["Lab", "Title", "Type", "Module", "Billing", "Monthly", "Annual", "One-time", "Currency", "Monthly (INR)", "Annual (INR)", "One-time (INR)", "Status", "Trial", "Stage", "Won / purchased", "Expected live", "Lost on", "Owner", "Notes"]];
     shown.forEach((r) => {
       const lab = labsById[r.labId];
-      rows.push([lab?.name, r.title, r.kind === "Feature" ? "Feature Purchased" : "Manual", moduleName[r.moduleKey] || "", r.monthly, r.annual, lab?.region === "ROW" ? "USD" : "INR",
-        Math.round(toINR(r.monthly, lab?.region)), Math.round(toINR(r.annual, lab?.region)), r.status, r.isTrial ? "Yes" : "", r.stage || "", r.startedOn || "", r.expectedLive || "", r.liveUntil || "", lab?.csm || "", r.description || r.note]);
+      rows.push([lab?.name, r.title, r.kind === "Feature" ? "Feature Purchased" : "Manual", moduleName[r.moduleKey] || "", billingOf(r), r.monthly, r.annual, r.oneTime || "", lab?.region === "ROW" ? "USD" : "INR",
+        Math.round(toINR(r.monthly, lab?.region)), Math.round(toINR(r.annual, lab?.region)), r.oneTime ? Math.round(toINR(r.oneTime, lab?.region)) : "", r.status, r.isTrial ? "Yes" : "", r.stage || "", r.startedOn || "", r.expectedLive || "", r.liveUntil || "", lab?.csm || "", r.description || r.note]);
     });
     downloadCsv(`expansion-deals-${todayISO()}.csv`, rows);
   }
@@ -194,8 +196,13 @@ export default function ExpansionView({ labs: allLabs, modules, plans, viewer, i
               <option value="">All statuses</option>
               {EXPANSION_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
             </select>
+            <select value={fBilling} onChange={(e) => setFBilling(e.target.value)} aria-label="Billing">
+              <option value="">All billing</option>
+              <option value="Recurring">Recurring</option>
+              <option value="One-time">One-time</option>
+            </select>
             <input type="text" placeholder="🔍 Search expansions…" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 170 }} />
-            <ClearFilters active={!!((fLab || fStatus || q))} onClear={() => { setFLab(""); setFStatus(""); setQ(""); }} />
+            <ClearFilters active={!!((fLab || fStatus || fBilling || q))} onClear={() => { setFLab(""); setFStatus(""); setFBilling(""); setQ(""); }} />
             <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
               <button className="btn btn-ghost" style={{ fontSize: 11.5, padding: "6px 12px" }} onClick={download}>Download</button>
               <button className="btn btn-primary" style={{ fontSize: 11.5, padding: "6px 12px" }} onClick={() => setDrawer({ adding: true })}>+ Add Expansion</button>
@@ -206,7 +213,7 @@ export default function ExpansionView({ labs: allLabs, modules, plans, viewer, i
             <div className="table-card" style={{ padding: 40, textAlign: "center", color: "var(--text-faint)" }}>{scoped.length ? "Nothing matches these filters." : `No expansions for ${scopeLabel} yet.`}</div>
           ) : (
             <div className="table-card"><Paginated items={shown}>{(pageRows) => (<div className="table-scroll"><table className="child-mini">
-              <thead><tr><th>Lab</th><th>Expansion Title</th><th>Type</th><th>Module</th><th>Monthly MRR</th><th>Annual Value</th><th>Status</th><th>Expected Live</th><th>Owner</th><th title="This client's Expansion ARR, all its labs together">A/C ARR</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Lab</th><th>Expansion Title</th><th>Type</th><th>Module</th><th>Billing</th><th>Monthly MRR</th><th>Annual Value</th><th>One-time Value</th><th>Status</th><th>Expected Live</th><th>Owner</th><th title="This client's Expansion ARR, all its labs together">A/C ARR</th><th>Actions</th></tr></thead>
               <tbody>{pageRows.map((r) => {
                 const lab = labsById[r.labId];
                 if (!lab) return null;
@@ -217,8 +224,10 @@ export default function ExpansionView({ labs: allLabs, modules, plans, viewer, i
                     <td title={r.description || r.note || undefined} style={{ whiteSpace: "normal", minWidth: 130 }}>{r.title || <span style={{ color: "var(--text-faint)" }}>Untitled</span>}{r.isTrial && <span className="cat-tag cat-Warn"> Trial</span>}</td>
                     <td><span className={`cat-tag cat-${r.kind === "Feature" ? "Adoption" : "Expansion"}`}>{r.kind}</span></td>
                     <td style={{ fontSize: 11.5, whiteSpace: "normal" }}>{moduleName[r.moduleKey] || "—"}</td>
+                    <td style={{ fontSize: 11.5, whiteSpace: "nowrap" }}>{billingOf(r)}</td>
                     <td className="mrr-cell" title={hasValue ? fmtMoney(r.monthly, lab.region) : undefined}>{hasValue ? native(r.monthly, lab) : "—"}</td>
                     <td className="mrr-cell" title={hasValue ? fmtMoney(r.annual, lab.region) : undefined}>{hasValue ? native(r.annual, lab) : "—"}</td>
+                    <td className="mrr-cell" title={r.oneTime ? `Dated ${fmtDay(r.startedOn)}` : undefined}>{billingOf(r) === "One-time" && r.oneTime ? native(r.oneTime, lab) : "—"}</td>
                     <td title={r.stage ? `Stage: ${r.stage}` : undefined}><span className="status-chip" style={{ background: "transparent", border: `1px solid ${STATUS_COLORS[r.status] || "var(--border)"}`, color: STATUS_COLORS[r.status] || "var(--text-dim)", cursor: "default" }}>{r.status}</span></td>
                     <td style={{ fontSize: 11.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}>{r.status === "Lost" && r.liveUntil ? `Lost ${fmtDay(r.liveUntil)}` : fmtDay(r.expectedLive)}</td>
                     <td style={{ whiteSpace: "normal" }}>{lab.csm || "—"}</td>

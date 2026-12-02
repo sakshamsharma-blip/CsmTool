@@ -8,6 +8,7 @@ import { labSelectOptions } from "../lib/selectOptions";
 import { GRANULARITIES, periodsFor, periodContaining, previousPeriod, isFuture } from "../lib/periods";
 import { todayISO, toLocalISODate } from "../lib/dates";
 import { expansionRows, revenueOn } from "../lib/expansion";
+import { oneTimeIn } from "../lib/oneTime";
 import { toINR } from "../lib/format";
 import { computeSentimentHealth } from "../lib/labHealth";
 import { KPI_DEFS, computeKpis, scoreKpis, targetFor } from "../lib/kpi";
@@ -95,6 +96,9 @@ export default function PipelineAnalytics({ pipeline, page, labs: allLabs, viewe
   const money = { label: isExpansion ? "Expansion MRR" : "MRR", showArr: isExpansion, of: moneyOf };
   const totalMrr = groups.reduce((s, g) => s + moneyOf(g).mrr, 0);
   const totalArr = groups.reduce((s, g) => s + moneyOf(g).arr, 0);
+  // One-time deals (Dec 2 2026): never in Expansion MRR / ARR; shown quietly under the money tile for the chosen year (Jan–Dec).
+  const groupLabIds = new Set(groups.flatMap((g) => g.labs.map((l) => l.id)));
+  const oneTime = isExpansion ? oneTimeIn(revenueRows.filter((r) => groupLabIds.has(r.labId)), { from: `${year}-01-01`, to: `${year}-12-31` }, (amount, labId) => toINR(amount, regionByLab[labId])) : null;
   const achievement = curAvg != null && target > 0 ? (curAvg / target) * 100 : null;
 
   const trend = periods.map((p) => ({
@@ -121,7 +125,7 @@ export default function PipelineAnalytics({ pipeline, page, labs: allLabs, viewe
   const tiles = (
     <div className="an-tiles">
       <Tile value={groups.length} label="Clients" sub={`${totalLabs} labs`} />
-      <Tile value={fmtCompactMoney(totalMrr)} label={isExpansion ? "Expansion MRR" : "Total MRR"} sub={`${isExpansion ? "Expansion " : ""}ARR ${fmtCompactMoney(totalArr)}`} />
+      <Tile value={fmtCompactMoney(totalMrr)} label={isExpansion ? "Expansion MRR" : "Total MRR"} sub={<>{`${isExpansion ? "Expansion " : ""}ARR ${fmtCompactMoney(totalArr)}`}{oneTime?.count ? <span className="an-onetime" title={`${oneTime.count} one-time deal${oneTime.count === 1 ? "" : "s"} dated ${year}, not part of MRR / ARR`}><br />+ One-time {year}: {fmtCompactMoney(oneTime.total)}</span> : null}</>} />
       <Tile tone="good" value={fmtPct(curAvg)} label={metric.label} sub={periodB.label} />
       <Tile value={fmtPct(prevAvg)} label="Compared with" sub={periodA.label} />
       <Tile value={fmtPP(compared.change)} label={`Change, ${gran === "Monthly" ? "MoM" : gran === "Quarterly" ? "QoQ" : gran === "Yearly" ? "YoY" : "HoH"}`} sub={comparedNote} />

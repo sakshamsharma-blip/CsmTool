@@ -4,6 +4,7 @@ import { pitchOptionsFor } from "../lib/pitch";
 import { labSelectOptions } from "../lib/selectOptions";
 import SearchSelect from "./SearchSelect";
 import { HINTS } from "../lib/hints";
+import { todayISO } from "../lib/dates";
 
 const pickStyle = { width: "100%", border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px", fontSize: 13, fontFamily: "inherit", background: "var(--surface)", color: "var(--text)" };
 
@@ -19,6 +20,8 @@ export default function ExpansionDrawer({ row, deal, labOptions, labsById, modul
     labId: deal?.labId || row?.labId || "",
     title: deal?.title || "",
     moduleKey: deal?.moduleKey || "",
+    billing: deal?.billingType || "Recurring",
+    oneTime: deal?.oneTimeValue ? String(deal.oneTimeValue) : "",
     description: isFeature ? row.description || "" : deal?.comments || "",
     monthly: isFeature ? (row.isTrial || !row.monthly ? "" : String(row.monthly)) : deal?.monthlyRevenue ? String(deal.monthlyRevenue) : "",
     annual: deal?.annualRevenue ? String(deal.annualRevenue) : "",
@@ -49,11 +52,15 @@ export default function ExpansionDrawer({ row, deal, labOptions, labsById, modul
     }
     if (!form.labId) { setError("Select a lab."); return; }
     if (!form.title.trim()) { setError("Give the expansion a title."); return; }
-    if (!(parseFloat(form.monthly) > 0)) { setError("Enter a monthly amount."); return; }
+    const oneTime = form.billing === "One-time";
+    if (oneTime && !(parseFloat(form.oneTime) > 0)) { setError("Enter the one-time amount."); return; }
+    if (!oneTime && !(parseFloat(form.monthly) > 0)) { setError("Enter a monthly amount."); return; }
     onSaveManual({
       labId: form.labId, title: form.title.trim(), moduleKey: form.moduleKey, comments: form.description.trim(),
-      monthlyRevenue: parseFloat(form.monthly) || 0, annualRevenue: parseFloat(form.annual) || 0,
-      dealWonDate: form.wonDate, expectedLiveDate: form.expectedLive, status: form.status,
+      billingType: form.billing, oneTimeValue: oneTime ? parseFloat(form.oneTime) || 0 : null,
+      monthlyRevenue: oneTime ? 0 : parseFloat(form.monthly) || 0, annualRevenue: oneTime ? 0 : parseFloat(form.annual) || 0,
+      // A one-time deal is dated by its deal-won date; left empty, it's today (decision Dec 2 2026).
+      dealWonDate: oneTime && !form.wonDate ? todayISO() : form.wonDate, expectedLiveDate: form.expectedLive, status: form.status,
     });
   }
 
@@ -111,6 +118,28 @@ export default function ExpansionDrawer({ row, deal, labOptions, labsById, modul
 
             <div className="fsection">
               <h4>Commercial Details</h4>
+              {!isFeature && (
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label>Billing <span className="req">*</span></label>
+                  <div className="hierarchy-choice" style={{ marginBottom: 0 }} role="radiogroup" aria-label="Billing">
+                    {[["Recurring", "Monthly MRR, counts in Expansion MRR / ARR"], ["One-time", "A single payment, e.g. a small service"]].map(([k, sub]) => (
+                      <div key={k} role="radio" aria-checked={form.billing === k} tabIndex={0} className={`hchoice${form.billing === k ? " selected" : ""}`}
+                        onClick={() => set("billing", k)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") set("billing", k); }}>
+                        <b>{k}</b><span>{sub}</span><span className="dot" />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {!isFeature && form.billing === "One-time" ? (
+                <>
+                  <div className="field">
+                    <label>One-time Value ({sym}) <span className="req">*</span></label>
+                    <input type="number" min="0" value={form.oneTime} onChange={(e) => set("oneTime", e.target.value)} aria-label="One-time Value" />
+                  </div>
+                  <div className="hint" style={{ fontSize: 11, color: "var(--text-faint)" }}>Not counted in Expansion MRR or ARR — shown as One-time revenue, dated by the Deal Won Date (today if left empty).</div>
+                </>
+              ) : (<>
               <div className="frow two">
                 <div className="field">
                   <label>Monthly MRR ({sym}){!isFeature && <span className="req"> *</span>}</label>
@@ -126,6 +155,7 @@ export default function ExpansionDrawer({ row, deal, labOptions, labsById, modul
                 </div>
               </div>
               <div className="hint" style={{ fontSize: 11, color: "var(--text-faint)" }}>Counts in Expansion MRR only. A lab's own MRR follows its invoices.</div>
+              </>)}
             </div>
 
             <div className="fsection">

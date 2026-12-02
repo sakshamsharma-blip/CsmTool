@@ -10,7 +10,12 @@ export { expansionRows, isLiveOn, revenueOn } from "../../supabase/functions/_sh
 // toINR/toUSD/fmtMoney(amount, lab.region) for conversion at display time.
 export const EXPANSION_STATUSES = ["Onboarding", "Pipeline", "Live", "Lost"];
 
-const COLUMNS = "id,lab_id,title,module_key,monthly_revenue,annual_revenue,deal_won_date,expected_live_date,status,comments,csm_id,created_at,updated_at";
+const COLUMNS = "id,lab_id,title,module_key,billing_type,one_time_value,monthly_revenue,annual_revenue,deal_won_date,expected_live_date,status,comments,csm_id,created_at,updated_at";
+
+// Recurring (monthly / annual, counts in Expansion MRR / ARR) or One-time (one value, never in MRR / ARR — migration 0055).
+const billingFields = (billingType, oneTimeValue) => (billingType === "One-time"
+  ? { billing_type: "One-time", one_time_value: oneTimeValue || 0 }
+  : { billing_type: "Recurring", one_time_value: null });
 
 function mapRow(r) {
   return {
@@ -18,6 +23,8 @@ function mapRow(r) {
     labId: r.lab_id,
     title: r.title || "",
     moduleKey: r.module_key || null,
+    billingType: r.billing_type === "One-time" ? "One-time" : "Recurring",
+    oneTimeValue: Number(r.one_time_value) || 0,
     monthlyRevenue: Number(r.monthly_revenue) || 0,
     annualRevenue: Number(r.annual_revenue) || 0,
     dealWonDate: r.deal_won_date,
@@ -39,13 +46,14 @@ export async function fetchAllExpansionOpportunities() {
   return (data || []).map(mapRow);
 }
 
-export async function addExpansionOpportunity({ labId, title, moduleKey, monthlyRevenue, annualRevenue, dealWonDate, expectedLiveDate, status, comments, csmId }, labName) {
+export async function addExpansionOpportunity({ labId, title, moduleKey, billingType, oneTimeValue, monthlyRevenue, annualRevenue, dealWonDate, expectedLiveDate, status, comments, csmId }, labName) {
   const { error } = await supabase.from("expansion_opportunities").insert({
     lab_id: labId,
     title: title || null,
     module_key: moduleKey || null,
-    monthly_revenue: monthlyRevenue || 0,
-    annual_revenue: annualRevenue || 0,
+    ...billingFields(billingType, oneTimeValue),
+    monthly_revenue: billingType === "One-time" ? 0 : monthlyRevenue || 0,
+    annual_revenue: billingType === "One-time" ? 0 : annualRevenue || 0,
     deal_won_date: dealWonDate || null,
     expected_live_date: expectedLiveDate || null,
     status: status || "Pipeline",
@@ -61,14 +69,15 @@ export async function addExpansionOpportunity({ labId, title, moduleKey, monthly
   }).catch((err) => console.error(err));
 }
 
-export async function updateExpansionOpportunity(id, { labId, title, moduleKey, monthlyRevenue, annualRevenue, dealWonDate, expectedLiveDate, status, comments, csmId }, labName) {
+export async function updateExpansionOpportunity(id, { labId, title, moduleKey, billingType, oneTimeValue, monthlyRevenue, annualRevenue, dealWonDate, expectedLiveDate, status, comments, csmId }, labName) {
   const { error } = await supabase
     .from("expansion_opportunities")
     .update({
       title: title || null,
       module_key: moduleKey || null,
-      monthly_revenue: monthlyRevenue || 0,
-      annual_revenue: annualRevenue || 0,
+      ...billingFields(billingType, oneTimeValue),
+      monthly_revenue: billingType === "One-time" ? 0 : monthlyRevenue || 0,
+      annual_revenue: billingType === "One-time" ? 0 : annualRevenue || 0,
       deal_won_date: dealWonDate || null,
       expected_live_date: expectedLiveDate || null,
       status,

@@ -2,7 +2,7 @@
 // Pure functions only. Decision Nov 5 2026: the revenue that came from Expansion, separate from a lab's total MRR:
 //   • a purchased feature with a price, from when it became priced until it was lost (feature_purchases);
 //   • a manual deal at status Live, from its deal-won date, else from when it was added (expansion_opportunities).
-// Trials, Pipeline, Onboarding and Lost add nothing. Neither source moves the lab's MRR, which follows invoices.
+// Trials, Pipeline, Onboarding, Lost and one-time deals add nothing. Neither source moves the lab's MRR, which follows invoices.
 
 // Both sources as one list. `localDate` turns a timestamp into YYYY-MM-DD in the viewer's own timezone.
 // Status: a priced purchase is Live, a trial is Onboarding, a lost one is Lost; a manual deal keeps its own.
@@ -11,7 +11,9 @@ export function expansionRows(opps, purchases, localDate = (ts) => String(ts || 
     id: `deal-${o.id}`, dealId: o.id, kind: "Manual", labId: o.labId, title: o.title || "", moduleKey: o.moduleKey || null,
     monthly: o.monthlyRevenue || 0, annual: o.annualRevenue || (o.monthlyRevenue || 0) * 12, status: o.status, isTrial: false,
     startedOn: o.dealWonDate || null, expectedLive: o.expectedLiveDate || null, note: o.comments || "",
-    liveFrom: o.status === "Live" ? o.dealWonDate || localDate(o.createdAt) : null, liveUntil: null,
+    liveFrom: o.status === "Live" && o.billingType !== "One-time" ? o.dealWonDate || localDate(o.createdAt) : null, liveUntil: null,
+    // One-time deals (Dec 2 2026) never count in Expansion MRR / ARR — their value is reported on its own.
+    billingType: o.billingType || "Recurring", oneTime: o.oneTimeValue || 0, createdAt: o.createdAt || null,
   }));
   const features = (purchases || []).map((p) => ({
     id: `purchase-${p.id}`, purchaseId: p.id, paramName: p.paramName || null, kind: "Feature", labId: p.labId, title: p.label || p.paramName || "", moduleKey: p.moduleKey || null,

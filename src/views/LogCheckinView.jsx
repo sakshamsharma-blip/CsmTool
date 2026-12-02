@@ -75,7 +75,9 @@ export default function LogCheckinView({ lab, modules, plans, viewer, idByName, 
   const [flagged, setFlagged] = useState([]);
   const [discussedParams, setDiscussedParams] = useState([]); // "moduleKey|paramName"
   const [openSnapshot, setOpenSnapshot] = useState({});
-  const [sentiment, setSentiment] = useState("Neutral");
+  // No sentiment is picked to start with (decision Dec 2 2026) — the CSM must choose one; it feeds Lab Health.
+  const [sentiment, setSentiment] = useState("");
+  const [sentimentError, setSentimentError] = useState(false);
   const [actionItems, setActionItems] = useState([]);
   const [nextFollowup, setNextFollowup] = useState("");
   const [nextFollowupReason, setNextFollowupReason] = useState("");
@@ -160,6 +162,12 @@ export default function LogCheckinView({ lab, modules, plans, viewer, idByName, 
       setNotesError(true);
       showToast("Add notes — what was discussed — before logging the check-in.");
       document.getElementById("checkin-notes")?.focus();
+      return;
+    }
+    if (!sentiment) {
+      setSentimentError(true);
+      showToast("Choose the sentiment (Positive, Neutral or At Risk) before logging the check-in.");
+      document.getElementById("checkin-sentiment")?.scrollIntoView?.({ behavior: "smooth", block: "center" });
       return;
     }
     setSaving(true);
@@ -413,13 +421,14 @@ export default function LogCheckinView({ lab, modules, plans, viewer, idByName, 
           </div>
 
           {/* 6. Sentiment */}
-          <div className="table-card" style={{ padding: "16px 18px", marginBottom: 14 }}>
-            <h3 style={{ fontSize: 13, margin: "0 0 10px" }}>6. Sentiment</h3>
+          <div id="checkin-sentiment" className="table-card" style={{ padding: "16px 18px", marginBottom: 14, ...(sentimentError ? { borderColor: "var(--bad)" } : {}) }}>
+            <h3 style={{ fontSize: 13, margin: "0 0 10px" }}>6. Sentiment <span style={{ color: "var(--bad)" }}>*</span></h3>
             <div style={{ display: "flex", gap: 8 }}>
               {SENTIMENTS.map((s) => (
                 <button
                   key={s.key}
-                  onClick={() => setSentiment(s.key)}
+                  type="button"
+                  onClick={() => { setSentiment(s.key); setSentimentError(false); }}
                   className="btn"
                   style={{
                     flex: 1, border: `1.5px solid ${sentiment === s.key ? s.color : "var(--border)"}`,
@@ -431,6 +440,7 @@ export default function LogCheckinView({ lab, modules, plans, viewer, idByName, 
                 </button>
               ))}
             </div>
+            {sentimentError && <div style={{ color: "var(--bad)", fontSize: 12, marginTop: 8 }}>Required — choose one.</div>}
           </div>
 
           {/* 7. Action items */}

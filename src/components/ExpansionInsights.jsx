@@ -1,5 +1,6 @@
 import { useChartTooltip } from "../lib/useChartTooltip";
 import { isLiveOn, revenueOn } from "../lib/expansion";
+import OneTimeRevenue from "./OneTimeRevenue";
 import { periodContaining, previousPeriod } from "../lib/periods";
 import { todayISO } from "../lib/dates";
 import { toINR } from "../lib/format";
@@ -64,7 +65,7 @@ export default function ExpansionInsights({ rows, labs, groups, modules, showByC
 
   return (
     <>
-      <div className="an-tiles">
+      <div className="an-tiles an-tiles-4">
         {byStatus.map((s) => (
           <Tile key={s.status} value={s.count} label={s.status} sub={s.mrr ? `${fmtCompactMoney(s.mrr)}/mo` : "No value yet"}
             bind={tip.bind(<TipCard color={STATUS_COLOR[s.status]} title={s.status} rows={[["Monthly", fmtCompactMoney(s.mrr)], ["Annual", fmtCompactMoney(s.arr)]]} list={s.list.slice(0, LIST_MAX).map((r) => `${r.title || "Untitled"} — ${labById[r.labId]?.name}`)} more={s.list.length - LIST_MAX} />)} />
@@ -72,6 +73,7 @@ export default function ExpansionInsights({ rows, labs, groups, modules, showByC
         <Tile tone="good" value={fmtCompactMoney(now.mrr)} label="Expansion MRR" sub="From expansion only" />
         <Tile tone="good" value={fmtCompactMoney(now.arr)} label="Expansion ARR" sub="From expansion only" />
         <Tile value={fmtPct(conversion)} label="Live share" sub={`${live.length} of ${rows.length} items`} />
+        <OneTimeRevenue rows={rows} labById={labById} convert={convert} bind={tip.bind} />
       </div>
       <div className="an-grid-3" style={{ marginBottom: 14 }}>
         <Card title="Expansion MRR trend" info="Expansion MRR at each month-end: priced purchases and Live deals, leaving out anything lost by then. This month reads today.">
