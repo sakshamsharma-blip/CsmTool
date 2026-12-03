@@ -38,7 +38,7 @@ export const HOW_IT_WORKS = {
     summary: "Only the revenue that came from expansion, separate from a lab's total MRR.",
     explanation: [
       "Expansion MRR = priced purchased features + manual deals at status Live. Expansion ARR is the same, using 12 × the charge for a feature and the deal's own annual value for a deal.",
-      "A purchased feature counts from when it became priced until it was lost. A Live deal counts from its deal-won date, or else from when it was added.",
+      "A purchased feature counts from when it became priced until it was lost. A Live deal counts from its live date (if that isn't in the future), or else its deal-won date, or else from when it was added.",
       "Trials, Pipeline, Onboarding and Lost items add nothing.",
       "It doesn't come from invoices and doesn't change a lab's MRR, which follows invoices. The two are recorded separately, so Expansion MRR can differ from what invoices show.",
       "On the Expansion page's Analytics, CSM Performance and Module-wise tabs it reads the end of the chosen period. On Deals & Purchases it reads today, and the trend reads each month-end.",

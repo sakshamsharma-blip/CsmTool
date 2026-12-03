@@ -329,7 +329,7 @@ function buildServer(db: Db) {
     const keep = (r: Db) => byId[r.lab_id] && (!labId || r.lab_id === labId)
     const named = (r: Db) => ({ ...r, lab: byId[r.lab_id].name, currency: byId[r.lab_id].currency, lab_id: undefined })
     const rows = expansionRows(
-      deals.filter(keep).map((d: Db) => ({ labId: d.lab_id, title: d.title, moduleKey: d.module_key, monthlyRevenue: Number(d.monthly_revenue) || 0, annualRevenue: Number(d.annual_revenue) || 0, dealWonDate: d.deal_won_date, status: d.status, createdAt: d.created_at })),
+      deals.filter(keep).map((d: Db) => ({ labId: d.lab_id, title: d.title, moduleKey: d.module_key, monthlyRevenue: Number(d.monthly_revenue) || 0, annualRevenue: Number(d.annual_revenue) || 0, dealWonDate: d.deal_won_date, expectedLiveDate: d.expected_live_date, status: d.status, createdAt: d.created_at })),
       purchases.filter(keep).map((p: Db) => ({ labId: p.lab_id, label: p.label, moduleKey: p.module_key, monthlyCharge: Number(p.monthly_charge) || 0, isTrial: p.is_trial, purchasedOn: p.purchased_on, chargesAddedOn: p.charges_added_on, status: p.status, lostOn: p.lost_on })),
     )
     // Kept per currency: the connector has no exchange rate, so INR and USD aren't added together here.

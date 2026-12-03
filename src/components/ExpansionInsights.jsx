@@ -76,7 +76,7 @@ export default function ExpansionInsights({ rows, labs, groups, modules, showByC
         <OneTimeRevenue rows={rows} labById={labById} convert={convert} bind={tip.bind} />
       </div>
       <div className="an-grid-3" style={{ marginBottom: 14 }}>
-        <Card title="Expansion MRR trend" info="Expansion MRR at each month-end: priced purchases and Live deals, leaving out anything lost by then. This month reads today.">
+        <Card title="Expansion MRR trend" info="Expansion MRR at each month-end: priced purchases and Live deals, leaving out anything lost by then. A manual deal counts from its live date (else its deal-won date, else the day it was added). This month reads today.">
           <ValueTrend points={trend} fmt={fmtCompactUSDFromINR} bind={tip.bind} />
         </Card>
         <Card title="By status" info="Every expansion. Feature: Pitching = Pipeline, Trial = Onboarding, Purchased = Live (a purchased trial stays Onboarding). Manual: its own status.">

@@ -177,7 +177,7 @@ export default function ExpansionDrawer({ row, deal, labOptions, labsById, modul
                   {isFeature && r && <div className="hint">Saving a new stage asks for a comment, like on the Adoption tab.</div>}
                 </div>
                 <div className="field">
-                  <label>Expected Live Date</label>
+                  <label>{!isFeature && form.status === "Live" ? "Live Date" : "Expected Live Date"}</label>
                   <input type="date" value={form.expectedLive} onChange={(e) => set("expectedLive", e.target.value)} />
                 </div>
               </div>
