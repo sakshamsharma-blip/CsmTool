@@ -12,7 +12,7 @@ import {
 import {
   fetchInvoicesForLab, saveInvoice, updateInvoiceCollected, updateInvoice, deleteInvoice,
   INVOICE_TYPES, isRecurringInvoice, invoiceTypeLabel, monthlyEquivalent, coveredUntil, invoiceTypeForCycle,
-  invoiceBalance, isInvoiceOpen, invoiceStatusLabel, invoiceLastPayment, invoiceMovesMrr,
+  invoiceBalance, isInvoiceOpen, invoiceStatusLabel, invoiceLastPayment,
 } from "../lib/invoices";
 import { LAB_TYPES, updateLabStatus, updateLabTestimonial, updateLabDetails, updateLabBillingMode, updateLabMRR, fetchMrrHistory } from "../lib/labs";
 import { HEALTH_STATUSES, isHealthyStatus, logLabPulse } from "../lib/pulse";
@@ -20,7 +20,8 @@ import { fetchAllVisits, fetchVisitById, updateVisit } from "../lib/visits";
 import { syncFollowupTaskForVisit, addTask, fmtTime } from "../lib/tasks";
 import { todayISO, dueDateFor, isCheckinDateAllowed, CHECKIN_DATE_MESSAGE } from "../lib/dates";
 import { computeSentimentHealth, HEALTH_BUCKET_COLORS } from "../lib/labHealth";
-import { CHURN_TYPES, logChurn } from "../lib/churn";
+import { fetchChurnLog, addChurnEvent, updateChurnEvent, confirmChurn, rejectChurn, reverseChurn, deleteChurnEvent, CONFIRMATION_LABEL, churnTypeLabel } from "../lib/churn";
+import ChurnDrawer from "../components/ChurnDrawer";
 import { getCountryNames, getStatesForCountry } from "../lib/geography";
 import CityPicker from "../components/CityPicker";
 
@@ -70,7 +71,7 @@ function statusPillClass(s) { return "status-" + (s || "").replace(" ", ""); }
 function healthPillClass(s) { return isHealthyStatus(s) ? "status-Active" : s === "Churn" ? "status-Inactive" : "status-AtRisk"; }
 function initials(name) { return (name || "").split(" ").slice(0, 2).map((w) => w[0]).join("").toUpperCase(); }
 
-export default function LabDetailView({ lab, labs, modules, plans, csmNames, viewer, idByName, onBack, onOpenLab, onReassignCsm, onChangePlan, onInvoiceMrrUpdate, onPatchLab, onLogCheckin, onAddChildLab, initialTab, onTabChange, showToast }) {
+export default function LabDetailView({ lab, labs, modules, plans, csmNames, viewer, idByName, onBack, onOpenLab, onReassignCsm, onChangePlan, onPatchLab, onLogCheckin, onAddChildLab, initialTab, onTabChange, showToast }) {
   const { currentCSM } = viewer;
   const [tab, setTab] = useState(initialTab || "details");
 
@@ -134,11 +135,10 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
 
   const [statusOpen, setStatusOpen] = useState(false);
   const [newStatus, setNewStatus] = useState(lab.status);
-  const [churnOpen, setChurnOpen] = useState(false);
-  const [churnType, setChurnType] = useState("Churned");
-  const [churnMonth, setChurnMonth] = useState(todayISO());
-  const [churnMrrLost, setChurnMrrLost] = useState("");
-  const [churnReason, setChurnReason] = useState("");
+  // Churn / contraction entries of this lab (Financial Reports → Churn Report, migration 0056) and the Add / Edit drawer.
+  const [churnEvents, setChurnEvents] = useState([]);
+  const [churnDrawer, setChurnDrawer] = useState(null); // { type } to add | { event } to edit
+  const [churnSaving, setChurnSaving] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
 
   const [pulseOpen, setPulseOpen] = useState(false);
@@ -183,8 +183,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     setPlanReason("");
     setNewStatus(lab.status);
     setStatusOpen(false);
-    setChurnOpen(false);
-    setChurnReason("");
+    setChurnDrawer(null);
     setPulseOpen(false);
     setPulseHealth(lab.healthStatus || "No Risk");
     setPulseRating(lab.lastRating != null ? String(lab.lastRating) : "");
@@ -413,12 +412,11 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     setSavingConvert(true);
     try {
       const csmId = idByName?.[lab.csm];
-      // Adding charges records what the lab now owes; MRR itself moves with invoices (a Pro-Rata invoice adds
-      // to it, the next recurring invoice sets it), so it's deliberately not bumped here.
+      // Adding charges records what the lab now owes; the lab's MRR is only what's entered on Lab Details.
       await convertItemToChargeable(convertItem.id, amount, lab.id, csmId, convertItem.label, lab.region);
       await loadCollections();
       setConvertItem(null);
-      showToast(`Charges added for ${convertItem.label} — MRR will update from the next invoice.`);
+      showToast(`Charges added for ${convertItem.label} recorded. MRR is set on Lab Details.`);
     } catch (err) {
       showToast(`⚠ ${err.message}`);
     } finally {
@@ -514,19 +512,16 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     if (f.settlementDate && f.settlementDate > todayISO()) { setUploadError("Settlement date can't be in the future."); return; }
     setSavingInvoice(true);
     try {
-      const saved = await saveInvoice({
+      await saveInvoice({
         lab, invoiceNumber: f.invoiceNumber.trim(), invoiceType: f.invoiceType, invoiceDate: f.invoiceDate,
         subTotal: f.subTotal, total: f.total, extractedOk: f.extractedOk, sourceFilename: uploadFile?.name,
         csmId: idByName?.[lab.csm], collected, settlementDate: f.settlementDate || null,
       });
-      onInvoiceMrrUpdate?.(lab.id, saved.newMrr);
       setUploadOpen(false);
       await loadInvoices();
-      showToast(!saved.mrrChanged
-        ? "Older invoice saved — MRR unchanged."
-        : isRecurringInvoice(f.invoiceType)
-        ? `${invoiceTypeLabel(f.invoiceType)} invoice saved — MRR set to ${fmtMoney(saved.newMrr, lab.region)}, covered until ${new Date(coveredUntil(f.invoiceType, f.invoiceDate) + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}.`
-        : `Pro-Rata invoice saved — MRR now ${fmtMoney(saved.newMrr, lab.region)}.`);
+      showToast(isRecurringInvoice(f.invoiceType)
+        ? `${invoiceTypeLabel(f.invoiceType)} invoice saved, covering until ${new Date(coveredUntil(f.invoiceType, f.invoiceDate) + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}. MRR is unchanged.`
+        : "Pro-Rata invoice saved. MRR is unchanged.");
     } catch (err) {
       showToast(`⚠ ${err.message}`);
     } finally {
@@ -534,7 +529,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     }
   }
 
-  // ---- edit / delete an invoice (MRR moves only by what the change implies — see lib/invoices.js) ----
+  // ---- edit / delete an invoice (never touches MRR — decision Dec 4 2026) ----
   function openEditInvoice(inv) {
     setEditInv({ ...inv, f: { invoiceNumber: inv.invoiceNumber, invoiceType: inv.invoiceType, invoiceDate: inv.invoiceDate, subTotal: String(inv.subTotal), total: String(inv.total), settlementDate: inv.settlementDate || "" } });
   }
@@ -547,21 +542,19 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     if (f.settlementDate && f.settlementDate > todayISO()) { showToast("Settlement date can't be in the future."); return; }
     setSavingEdit(true);
     try {
-      const { newMrr } = await updateInvoice(editInv, { invoiceNumber: f.invoiceNumber.trim(), invoiceType: f.invoiceType, invoiceDate: f.invoiceDate, subTotal, total, settlementDate: f.settlementDate || null }, lab, invoices, idByName?.[lab.csm]);
-      if (newMrr !== (Number(lab.mrr) || 0)) onPatchLab?.(lab.id, { mrr: newMrr });
+      await updateInvoice(editInv, { invoiceNumber: f.invoiceNumber.trim(), invoiceType: f.invoiceType, invoiceDate: f.invoiceDate, subTotal, total, settlementDate: f.settlementDate || null }, lab, idByName?.[lab.csm]);
       setEditInv(null);
       await loadInvoices();
-      showToast(newMrr !== (Number(lab.mrr) || 0) ? `Invoice updated — MRR now ${fmtMoney(newMrr, lab.region)}.` : "Invoice updated.");
+      showToast("Invoice updated.");
     } catch (err) { showToast(`⚠ ${err.message}`); }
     finally { setSavingEdit(false); }
   }
   async function handleDeleteInvoice(inv) {
-    if (!window.confirm(`Delete invoice ${inv.invoiceNumber}?${inv.collectedManual ? " The payment recorded against it is deleted too." : ""} If it affects MRR, MRR is adjusted accordingly.`)) return;
+    if (!window.confirm(`Delete invoice ${inv.invoiceNumber}?${inv.collectedManual ? " The payment recorded against it is deleted too." : ""} `)) return;
     try {
-      const { newMrr } = await deleteInvoice(inv, lab, invoices, idByName?.[lab.csm]);
-      if (newMrr !== (Number(lab.mrr) || 0)) onPatchLab?.(lab.id, { mrr: newMrr });
+      await deleteInvoice(inv, lab, idByName?.[lab.csm]);
       await loadInvoices();
-      showToast(newMrr !== (Number(lab.mrr) || 0) ? `Invoice deleted — MRR now ${fmtMoney(newMrr, lab.region)}.` : "Invoice deleted.");
+      showToast("Invoice deleted.");
     } catch (err) { showToast(`⚠ ${err.message}`); }
   }
 
@@ -646,7 +639,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     if (lab.type === "Parent") {
       const kids = labs.filter((l) => l.type === "Child" && l.parent === lab.id);
       if (kids.length && lab.billingMode === "Consolidated") {
-        return "Consolidated — this is the group's MRR (normally set by the group's recurring invoice). ARR = MRR × 12.";
+        return "Consolidated — this is the group's MRR (entered on Lab Details). ARR = MRR × 12.";
       }
       if (kids.length) {
         return `Per-Branch — the group's MRR is the sum of each child lab's MRR (${fmtMoney(effectiveMRR(lab), lab.region)} right now), so this parent's own MRR is kept but not counted.`;
@@ -701,16 +694,12 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     setPlanReason("");
   }
 
-  // Status change — Active/Inactive/At Risk apply immediately; Churned/Contraction hand off to
-  // the Churn modal instead, since those need a churn_log detail record alongside the flip.
+  // Status change — Active/Inactive/At Risk apply immediately. Churned / Contraction open the Churn drawer instead: a
+  // churn by a CSM is only a request until a CSM Lead confirms it (decision Dec 4 2026).
   async function handleChangeStatusClick() {
     if (newStatus === "Churned" || newStatus === "Contraction") {
       setStatusOpen(false);
-      setChurnType(newStatus === "Churned" ? "Churned" : "Contraction");
-      setChurnMonth(todayISO());
-      setChurnMrrLost(String(effectiveMRR(lab) || ""));
-      setChurnReason("");
-      setChurnOpen(true);
+      setChurnDrawer({ type: newStatus });
       return;
     }
     setSavingStatus(true);
@@ -729,28 +718,44 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     }
   }
 
-  async function handleChurnConfirm() {
-    if (!churnReason.trim()) { showToast("Add the reason — it's required for churn and contraction."); return; }
-    const outstandingNow = (() => {
-      const itemSummary = labCollectionsSummary(collItems, lab.creditDays);
-      const openInvoices = invoices.filter(isInvoiceOpen);
-      const invOutstanding = openInvoices.reduce((s, iv) => s + invoiceBalance(iv), 0);
-      return itemSummary.outstanding + invOutstanding;
-    })();
-    setSavingStatus(true);
+  async function loadChurnEvents() {
+    try { setChurnEvents(await fetchChurnLog({ all: true })); } catch { setChurnEvents([]); }
+  }
+  useEffect(() => { loadChurnEvents(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [lab.id]);
+  const labsById = Object.fromEntries(labs.map((l) => [l.id, l]));
+  const pendingChurn = churnEvents.find((e) => e.labId === lab.id && e.churnType === "Churned" && e.confirmation === "pending");
+  const confirmedChurn = churnEvents.find((e) => e.labId === lab.id && e.churnType === "Churned" && e.confirmation === "confirmed");
+  const churnCtx = { labsById, idByName, actorId: idByName?.[viewer.myName] || idByName?.[lab.csm] || null, isLead: viewer.isHead, events: churnEvents };
+
+  async function runChurn(fn, ok) {
+    setChurnSaving(true);
     try {
-      const csmId = idByName?.[lab.csm];
-      await logChurn(lab.id, {
-        churnType, churnMonth, mrrLost: parseFloat(churnMrrLost) || 0, dueAmount: outstandingNow, reason: churnReason,
-      }, csmId);
-      if (churnType === "Churned") onPatchLab?.(lab.id, { status: "Churned" });
-      setChurnOpen(false);
-      showToast(churnType === "Churned" ? "Lab marked Churned." : "Contraction logged.");
-    } catch (err) {
-      showToast(`⚠ ${err.message}`);
-    } finally {
-      setSavingStatus(false);
-    }
+      const res = await fn();
+      Object.entries(res?.patches || {}).forEach(([id, p]) => onPatchLab?.(id, p));
+      await loadChurnEvents();
+      setChurnDrawer(null);
+      showToast(ok);
+    } catch (err) { showToast(`⚠ ${err.message}`); }
+    finally { setChurnSaving(false); }
+  }
+  function handleChurnSave(form) {
+    if (churnDrawer?.event) return runChurn(() => updateChurnEvent(churnDrawer.event, form, churnCtx), "Entry updated.");
+    // The lab's open Collections balance is kept on the entry as "outstanding at the time".
+    const itemSummary = labCollectionsSummary(collItems, lab.creditDays);
+    const dueAmount = itemSummary.outstanding + invoices.filter(isInvoiceOpen).reduce((s, iv) => s + invoiceBalance(iv), 0);
+    return runChurn(() => addChurnEvent({ ...form, dueAmount }, churnCtx),
+      form.churnType === "Churned" ? (viewer.isHead ? "Churn logged — the lab is now Churned and its MRR 0." : "Churn requested — a CSM Lead will confirm it.") : "Contraction logged.");
+  }
+  const handleChurnConfirm = (e) => runChurn(() => confirmChurn(e, churnCtx), "Churn confirmed — the lab is now Churned and its MRR 0.");
+  const handleChurnReject = (e, reason) => runChurn(() => rejectChurn(e, reason, churnCtx), "Churn request rejected.");
+  function handleChurnReverse(e) {
+    const note = window.prompt("Reverse this churn? The lab gets back its earlier status and its previous MRR. Add a note (optional):", "");
+    if (note === null) return;
+    runChurn(() => reverseChurn(e, note.trim(), churnCtx), "Churn reversed.");
+  }
+  function handleChurnDelete(e) {
+    if (!window.confirm(`Delete this ${churnTypeLabel(e.churnType).toLowerCase()} entry?`)) return;
+    runChurn(() => deleteChurnEvent(e, churnCtx), "Entry deleted.");
   }
 
   async function handlePulseConfirm() {
@@ -923,12 +928,31 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
         <a onClick={() => guardedNav(onBack)}>Customer Master &gt; Total Labs</a> &gt; <span>{lab.name}</span>
       </div>
 
+      {pendingChurn && (
+        <div className="warn-banner" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span style={{ flex: "1 1 260px" }}>
+            <b>Churn pending confirmation</b> — requested for {new Date(pendingChurn.effectiveDate + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
+            {pendingChurn.reasonCategory ? ` (${pendingChurn.reasonCategory})` : ""}. The lab stays {lab.status} and its MRR unchanged until a CSM Lead confirms it.
+          </span>
+          {viewer.isHead && <button className="btn btn-primary" disabled={churnSaving} onClick={() => handleChurnConfirm(pendingChurn)}>Confirm churn</button>}
+          <button className="btn btn-ghost" onClick={() => setChurnDrawer({ event: pendingChurn })}>{viewer.isHead ? "Review / Reject" : "View request"}</button>
+        </div>
+      )}
+      {lab.status === "Churned" && confirmedChurn && (
+        <div className="error-banner" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span style={{ flex: "1 1 260px" }}>
+            <b>Churned</b> on {new Date(confirmedChurn.effectiveDate + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} — {CONFIRMATION_LABEL.confirmed.toLowerCase()}; MRR set to 0.
+          </span>
+          <button className="btn btn-ghost" onClick={() => setChurnDrawer({ event: confirmedChurn })}>{viewer.isHead ? "View / Reverse" : "View"}</button>
+        </div>
+      )}
       <div className="detail-head">
         <div className="detail-avatar">{initials(lab.name)}</div>
         <div>
           <div className="detail-title">
             <h1>{lab.name}</h1>
             <span className={`status-pill ${statusPillClass(lab.status)}`}>{lab.status}</span>
+            {(lab.churnPending || pendingChurn) && <span className="status-pill status-AtRisk" title="A churn is waiting for a CSM Lead to confirm it">Churn pending</span>}
             {lab.healthStatus && (
               <span className={`status-pill ${healthPillClass(lab.healthStatus)}`} title="Health status">{lab.healthStatus}</span>
             )}
@@ -1134,7 +1158,9 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
             {/* Only a CSM Lead or Admin can move a lab to another CSM (also enforced in the database — migration 0024). */}
             {viewer.isHead && <button className="btn btn-ghost" onClick={() => { setNewCsm(lab.csm); setReassignOpen(true); }}>Reassign CSM</button>}
             <button className="btn btn-ghost" onClick={() => { setNewPlan(lab.plan); setPlanReason(""); setChangePlanOpen(true); }}>Change Plan</button>
-            <button className="btn btn-ghost" onClick={() => { setNewStatus(lab.status); setStatusOpen(true); }}>Change Status</button>
+            {/* A Churned lab comes back only through Reverse on its churn entry (CSM Lead), which also puts its MRR back. */}
+            {lab.status !== "Churned" && <button className="btn btn-ghost" onClick={() => { setNewStatus(lab.status); setStatusOpen(true); }}>Change Status</button>}
+            <button className="btn btn-ghost" onClick={() => setChurnDrawer({ type: "Churned" })}>Log Churn / Contraction</button>
             <button className="btn btn-ghost" onClick={() => { setPulseHealth(lab.healthStatus || "No Risk"); setPulseRating(lab.lastRating != null ? String(lab.lastRating) : ""); setPulseNote(""); setPulseOpen(true); }}>Log Health Check</button>
             <button className="btn btn-ghost" onClick={() => { setTestimonialCollected(lab.testimonialCollected || false); setTestimonialUrl(lab.testimonialVideoUrl || ""); setTestimonialOpen(true); }}>Edit Testimonial</button>
           </div>
@@ -1227,7 +1253,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
                 <div className="tmpl-field" style={{ marginTop: 10 }}><label>Settlement Date</label><input type="date" max={todayISO()} style={fs} value={editInv.f.settlementDate} onChange={(e) => setF("settlementDate", e.target.value)} /></div>
               )}
               <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 10 }}>
-                Due date is recalculated from the invoice date + Credit Days. If this invoice is the one setting MRR (latest recurring invoice, or a later Pro-Rata), MRR moves by the difference.
+                Due date is recalculated from the invoice date + Credit Days. Editing an invoice never changes MRR.
               </div>
             </>
           );
@@ -1278,8 +1304,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
             style={{ width: "100%", border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px", fontSize: 13, fontFamily: "inherit" }}
           />
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>
-            Moves this trial to priced and records the amount owed. {lab.name}'s MRR updates when the invoice comes in
-            (a Pro-Rata invoice adds to it; the next recurring invoice sets it).
+            Moves this trial to priced and records the amount owed. {lab.name}'s MRR doesn't change; it's set on Lab Details.
           </div>
         </div>
       </Modal>
@@ -1302,47 +1327,17 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
           </select>
           {(newStatus === "Churned" || newStatus === "Contraction") && (
             <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>
-              This opens the Churn log next — it needs a month, MRR impact, and reason.
+              This opens the Churn / Contraction form next.{newStatus === "Churned" && !viewer.isHead ? " A churn is a request until a CSM Lead confirms it; then the lab is marked Churned and its MRR set to 0." : ""}
             </div>
           )}
         </div>
       </Modal>
 
-      <Modal
-        open={churnOpen}
-        title={churnType === "Churned" ? "Log Churn" : "Log Contraction"}
-        onClose={() => setChurnOpen(false)}
-        actions={[
-          { label: "Cancel", className: "btn-ghost", onClick: () => setChurnOpen(false) },
-          { label: churnType === "Churned" ? "Mark Churned" : "Log Contraction", className: "btn-primary", onClick: handleChurnConfirm, disabled: savingStatus },
-        ]}
-      >
-        <div className="tmpl-field" style={{ marginBottom: 12 }}>
-          <label>Type</label>
-          <select value={churnType} onChange={(e) => setChurnType(e.target.value)} style={{ width: "100%", border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px", fontSize: 13, fontFamily: "inherit" }}>
-            {CHURN_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
-        </div>
-        <div className="tmpl-field" style={{ marginBottom: 12 }}>
-          <label>Month</label>
-          <input type="date" value={churnMonth} onChange={(e) => setChurnMonth(e.target.value)}
-            style={{ width: "100%", border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px", fontSize: 13, fontFamily: "inherit" }} />
-        </div>
-        <div className="tmpl-field" style={{ marginBottom: 12 }}>
-          <label>MRR Impact ({lab.region === "ROW" ? "$" : "₹"})</label>
-          <input type="number" min="0" value={churnMrrLost} onChange={(e) => setChurnMrrLost(e.target.value)}
-            style={{ width: "100%", border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px", fontSize: 13, fontFamily: "inherit" }} />
-        </div>
-        <div className="tmpl-field">
-          <label>Reason <span style={{ color: "var(--bad)" }}>*</span></label>
-          <textarea value={churnReason} onChange={(e) => setChurnReason(e.target.value)} rows={3}
-            placeholder={HINTS.churnReason}
-            style={{ width: "100%", border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px", fontSize: 13, fontFamily: "inherit", resize: "vertical" }} />
-        </div>
-        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10 }}>
-          The lab's current Collections balance is captured automatically as the outstanding-dues figure on this record.
-        </div>
-      </Modal>
+{churnDrawer && (
+        <ChurnDrawer key={churnDrawer.event?.id || "new"} event={churnDrawer.event || null} presetLabId={lab.id} presetType={churnDrawer.type} labs={labs} labsById={labsById}
+          isLead={viewer.isHead} saving={churnSaving} onClose={() => setChurnDrawer(null)} onSave={handleChurnSave}
+          onConfirm={handleChurnConfirm} onReject={handleChurnReject} onReverse={handleChurnReverse} onDelete={handleChurnDelete} />
+      )}
 
       <Modal
         open={pulseOpen}
@@ -1480,7 +1475,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
           <div className="table-card" style={{ padding: "6px 20px 20px", overflow: "visible" }}>
             <div style={{ display: "flex", alignItems: "center", fontSize: 11.5, color: "var(--text-faint)", padding: "10px 0 4px" }}>
               How invoices work
-              <InfoTip>Upload an invoice below — its date, amount and type are read automatically and you confirm before saving. A recurring invoice (Monthly / Quarterly / Half-yearly / Annual) sets this lab's MRR to its Sub Total ÷ the months it covers — e.g. a ₹60,000 half-yearly invoice → MRR ₹10,000 — and the lab is billed up to the end of that period. A Pro-Rata invoice adds its Sub Total to the current MRR until the next recurring invoice. An invoice older than the latest recurring invoice is kept for the record and doesn't change MRR. Due date is the last day to pay — invoice date + this lab's Credit Days ({lab.creditDays || "30"}) − 1 — so it's overdue from the next day.</InfoTip>
+              <InfoTip>Upload an invoice below — its date, amount and type are read automatically and you confirm before saving. A recurring invoice (Monthly / Quarterly / Half-yearly / Annual) covers that many months from its date, so the lab is billed up to the end of that period. Invoices don't change the lab's MRR — MRR is set on Lab Details (decision Dec 4 2026). Due date is the last day to pay — invoice date + this lab's Credit Days ({lab.creditDays || "30"}) − 1 — so it's overdue from the next day.</InfoTip>
             </div>
 
             {(() => {
@@ -1661,35 +1656,6 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
               )}
               {uploadStage === "confirm" && uploadForm && (
                 <>
-                  {uploadForm.invoiceDate && !invoiceMovesMrr(invoices, uploadForm.invoiceDate) && (
-                    <div className="info-banner" style={{ marginBottom: 12, padding: "8px 12px", borderRadius: 8, fontSize: 12, background: "var(--accent-dim)", color: "var(--info-text)" }}>
-                      This is older than {lab.name}'s latest recurring invoice, so it's saved for the record and <b>MRR won't change</b>.
-                    </div>
-                  )}
-                  {isRecurringInvoice(uploadForm.invoiceType) && (!uploadForm.invoiceDate || invoiceMovesMrr(invoices, uploadForm.invoiceDate)) && (() => {
-                    // A Monthly invoice updates THIS lab's own mrr field — but whether that field
-                    // is actually what shows up in the group's reported MRR depends on Billing
-                    // Mode. Catching a mismatch here is the "doesn't mix the logics" check: it's
-                    // easy to upload an invoice against the wrong lab in a Parent/Child group and
-                    // have the number silently go nowhere.
-                    if (lab.type === "Child") {
-                      const parentLab = labs.find((l) => l.id === lab.parent);
-                      if (parentLab?.billingMode === "Consolidated") {
-                        return (
-                          <div className="warn-banner" style={{ marginBottom: 12 }}>
-                            {parentLab.name} is billed <b>Consolidated</b> — only its own MRR counts toward the group's total. Saving this invoice will update {lab.name}'s MRR, but it won't affect the group's reported number. If this invoice covers the whole group, log it against {parentLab.name} instead.
-                          </div>
-                        );
-                      }
-                    } else if (lab.type === "Parent" && children.length && lab.billingMode !== "Consolidated") {
-                      return (
-                        <div className="warn-banner" style={{ marginBottom: 12 }}>
-                          {lab.name} is billed <b>Per-Branch</b> — its own MRR is ignored in favor of summing its child labs' MRR. Saving this invoice will update {lab.name}'s own MRR, but it won't affect the group's reported number. If this invoice is for one specific center, log it against that child lab instead — or switch Billing Mode to Consolidated on the Child Labs tab if it now covers the whole group.
-                        </div>
-                      );
-                    }
-                    return null;
-                  })()}
                   {!uploadForm.extractedOk && (
                     <div className="warn-banner" style={{ marginBottom: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                       <span style={{ flex: "1 1 240px" }}>
@@ -1719,11 +1685,9 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
                     </div>
                   </div>
                   <div className="frow">
-                    <div className="field"><label>Sub Total ({nativeCurrency(lab.region) === "USD" ? "$" : "₹"}) {uploadForm.invoiceDate && !invoiceMovesMrr(invoices, uploadForm.invoiceDate)
-                      ? <span className="hint" style={{ fontWeight: 400 }}>— for the record only</span>
-                      : isRecurringInvoice(uploadForm.invoiceType)
-                      ? <span className="hint" style={{ fontWeight: 400 }}>— {uploadForm.invoiceType === "Monthly" ? "becomes this lab's MRR" : `÷ ${INVOICE_TYPES.find((t) => t.value === uploadForm.invoiceType).months} = this lab's MRR${uploadForm.subTotal ? ` (${fmtMoney(monthlyEquivalent(uploadForm.invoiceType, uploadForm.subTotal), lab.region)})` : ""}`}</span>
-                      : <span className="hint" style={{ fontWeight: 400 }}>— added to this lab's MRR</span>}</label>
+                    <div className="field"><label>Sub Total ({nativeCurrency(lab.region) === "USD" ? "$" : "₹"}) {isRecurringInvoice(uploadForm.invoiceType) && uploadForm.subTotal
+                      ? <span className="hint" style={{ fontWeight: 400 }}>— {fmtMoney(monthlyEquivalent(uploadForm.invoiceType, uploadForm.subTotal), lab.region)} a month, for reference</span>
+                      : null}</label>
                       <input type="number" min="0" value={uploadForm.subTotal ?? ""} onChange={(e) => setUploadForm((f) => ({ ...f, subTotal: e.target.value === "" ? null : parseFloat(e.target.value) }))} /></div>
                     <div className="field"><label>Total, incl. tax ({nativeCurrency(lab.region) === "USD" ? "$" : "₹"})</label>
                       <input type="number" min="0" value={uploadForm.total ?? ""} onChange={(e) => setUploadForm((f) => ({ ...f, total: e.target.value === "" ? null : parseFloat(e.target.value) }))} /></div>

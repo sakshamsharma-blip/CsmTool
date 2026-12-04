@@ -58,7 +58,7 @@ export async function addPurchaseCharges(id, amount, labId, csmId, label, region
   logActivity(labId, {
     kind: "Expansion Update",
     title: "Charges added (trial → priced)",
-    meta: `${label || "Feature"} now billed at ${region === "ROW" ? "$" : "₹"}${Number(amount).toLocaleString("en-IN")}/mo — MRR updates from the next invoice`,
+    meta: `${label || "Feature"} now billed at ${region === "ROW" ? "$" : "₹"}${Number(amount).toLocaleString("en-IN")}/mo`,
     csmId,
   }).catch((err) => console.error(err));
 }
@@ -71,7 +71,7 @@ export async function updatePurchaseCharge(id, amount, previous, labId, csmId, l
   logActivity(labId, {
     kind: "Expansion Update",
     title: "Feature charge changed",
-    meta: `${label || "Feature"}: ${sym}${Number(previous).toLocaleString("en-IN")} → ${sym}${Number(amount).toLocaleString("en-IN")}/mo. MRR follows invoices`,
+    meta: `${label || "Feature"}: ${sym}${Number(previous).toLocaleString("en-IN")} → ${sym}${Number(amount).toLocaleString("en-IN")}/mo`,
     csmId,
   }).catch((err) => console.error(err));
 }

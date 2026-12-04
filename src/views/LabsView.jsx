@@ -147,7 +147,9 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
       const sameCity = (l) => (l.city || "").trim().toLowerCase() === filters.city.toLowerCase();
       r = r.filter((row) => sameCity(row) || row.children.some(sameCity));
     }
-    if (filters.status) r = r.filter((row) => row.status === filters.status || row.children.some((c) => c.status === filters.status));
+    // "Churn pending" = a churn waiting for a CSM Lead's confirmation (Financial Reports → Churn Report).
+    const statusOk = (x) => (filters.status === "__pending" ? !!x.churnPending : x.status === filters.status);
+    if (filters.status) r = r.filter((row) => statusOk(row) || row.children.some(statusOk));
     if (filters.segment) r = r.filter((row) => segmentFor(toINR(row.mrr, row.region)).code === filters.segment);
     // Same rule as filterLabsByLabType: a child lab with no type of its own counts as its parent's.
     if (filters.labType) r = r.filter((row) => row.labType === filters.labType || row.children.some((c) => (c.labType || row.labType) === filters.labType));
@@ -209,7 +211,8 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
         <td><span className="seg-badge" style={{ background: seg.color }}>{seg.code}</span></td>
         <td>{l.region}</td>
         <td>{l.labType || <span style={{ color: "var(--text-faint)" }}>—</span>}</td>
-        <td><span className={`status-pill ${statusPillClass(l.status)}`}>{l.status}</span></td>
+        <td><span className={`status-pill ${statusPillClass(l.status)}`}>{l.status}</span>
+          {l.churnPending && <span className="status-pill status-AtRisk" style={{ marginLeft: 4 }} title="A churn is waiting for a CSM Lead to confirm it">Churn pending</span>}</td>
         <td>{l.healthStatus ? <span className={`status-pill ${healthPillClass(l.healthStatus)}`}>{l.healthStatus}</span> : <span style={{ color: "var(--text-faint)" }}>—</span>}</td>
         <td><span style={{ fontSize: 11, fontWeight: 700, color: HEALTH_BUCKET_COLORS[sentimentHealthOf(l).bucket] }}>{sentimentHealthOf(l).bucket}</span></td>
         <td title={l.city || ""}>{l.city || "—"}</td><td title={l.state || ""}>{l.state}</td><td title={l.country || ""}>{l.country}</td>
@@ -300,7 +303,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
           placeholder="All States"
         />
         <select value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}>
-          <option value="">All Status</option><option>Active</option><option>Inactive</option><option>At Risk</option><option>Churned</option>
+          <option value="">All Status</option><option>Active</option><option>Inactive</option><option>At Risk</option><option>Churned</option><option value="__pending">Churn pending</option>
         </select>
         <SearchSelect
           value={filters.city}

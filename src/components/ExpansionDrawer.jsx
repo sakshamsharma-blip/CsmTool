@@ -154,7 +154,7 @@ export default function ExpansionDrawer({ row, deal, labOptions, labsById, modul
                     : <input type="number" min="0" value={form.annual} onChange={(e) => set("annual", e.target.value)} />}
                 </div>
               </div>
-              <div className="hint" style={{ fontSize: 11, color: "var(--text-faint)" }}>Counts in Expansion MRR only. A lab's own MRR follows its invoices.</div>
+              <div className="hint" style={{ fontSize: 11, color: "var(--text-faint)" }}>Counts in Expansion MRR only. A lab's own MRR is set on Lab Details.</div>
               </>)}
             </div>
 

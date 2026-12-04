@@ -118,11 +118,11 @@ export default function PortfolioView({ labs: allLabs, modules, plans, viewer, i
     // region rides along so the Added step asks for the cost in the lab's own currency (₹ or $).
     setPending({ target: { ...target, region: labsById[target.labId]?.region }, from: target.fromStatus, to: status });
   }
-  async function confirmStageChange({ comment, amount, isTrial, due }) {
+  async function confirmStageChange({ comment, amount, isTrial, due, reason }) {
     const { target: t, from, to } = pending;
     try {
       const lab = labsById[t.labId];
-      const res = await applyPitchStageChange(t, { from, to, comment, amount, isTrial, csmId: idByName[lab?.csm], labMrr: lab?.mrr, due });
+      const res = await applyPitchStageChange(t, { from, to, comment, amount, isTrial, csmId: idByName[lab?.csm], due, reason });
       if (res.newMrr != null) onPatchLab?.(t.labId, { mrr: res.newMrr });
       setPending(null);
       showToast(res.message);

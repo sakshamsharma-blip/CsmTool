@@ -1133,3 +1133,32 @@ table.col-user-sized td:has(> input, > button, > select, > label), table.col-use
 .ot-dates input{min-width:0; flex:1; padding:2px 4px; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:var(--text); font:inherit; font-size:11px;}
 .an-onetime{color:var(--text-faint); font-size:11px;}
 .ib-hidden-note{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 14px; margin-bottom:12px; border:1px solid var(--warn-border); background:var(--warn-bg); color:var(--text); border-radius:10px; font-size:12.5px;}
+
+/* Financial Reports → Churn Report (Dec 4 2026, components/ChurnReport.jsx) */
+.churn-subtabs{margin-bottom:12px;}
+.churn-flt{display:flex; flex-direction:column; gap:3px; font-size:11px; color:var(--text-dim); font-weight:600;}
+.churn-tiles{display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:10px; margin-bottom:14px;}
+.churn-tile .slabel{margin:0 0 4px;}
+.churn-tile-bad{background:var(--bad-bg); border-color:var(--bad-border);}
+.churn-tile-bad .sval{color:var(--bad);}
+.churn-tile-warn{background:var(--warn-bg); border-color:var(--warn-border);}
+.churn-tile-warn .sval{color:var(--warn);}
+.churn-tile-info{background:var(--accent-dim); border-color:var(--info-border);}
+.churn-tile-good{background:var(--ok-bg);}
+.churn-tile-good .sval{color:var(--ok);}
+.churn-grid{display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1.25fr) minmax(0,.9fr); gap:14px;}
+.churn-grid.churn-grid-2{grid-template-columns:repeat(2, minmax(0,1fr)); margin-bottom:14px;}
+@media (max-width: 1100px){ .churn-grid, .churn-grid.churn-grid-2{grid-template-columns:minmax(0,1fr);} }
+.churn-explain{border-radius:9px; padding:10px 12px; font-size:12px; color:var(--text-dim); margin-bottom:10px; line-height:1.45;}
+.churn-explain b{color:var(--text); font-size:13px; margin-right:6px;}
+.churn-explain > div{margin-top:6px;}
+.churn-explain-churn{background:var(--bad-bg);}
+.churn-explain-contraction{background:var(--warn-bg);}
+.churn-insights{margin:0; padding-left:18px; display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:6px 24px; font-size:12.5px; color:var(--text-dim);}
+.churn-insights b{color:var(--text);}
+.status-pill.churn-pill-churn{background:var(--bad-bg); color:var(--bad);}
+.status-Churned{background:var(--bad-bg); color:var(--bad);}
+.churn-timeline{display:grid; gap:10px;}
+.churn-tl-item{border:1px solid var(--border); border-left:3px solid var(--stg-exp-2); border-radius:8px; padding:10px 12px; background:var(--surface); font-size:12.5px;}
+.churn-tl-item:hover{background:var(--surface-2);}
+.churn-tl-date{font-size:11px; font-weight:700; color:var(--text-dim); margin-bottom:4px;}

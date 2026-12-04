@@ -1,12 +1,12 @@
 import { supabase } from "../supabaseClient";
 import { logActivity } from "./activity";
-import { updateLabMRR } from "./labs";
 import { nativeCurrency } from "./format";
 import { dueDateFor, addDaysISO } from "./dates";
 
 // ---- billing periods (Oct 2026) ----
-// Recurring invoices can cover 1, 3, 6 or 12 months. MRR from a recurring invoice = sub total ÷ its months, and it
-// covers that many months from its invoice date. ProRata is a one-off top-up (no period; added to MRR).
+// Recurring invoices can cover 1, 3, 6 or 12 months from their invoice date; ProRata is a one-off top-up (no period).
+// Invoices no longer move a lab's MRR (decision Dec 4 2026): Collections and MRR are separate sections. The monthly
+// equivalent (sub total ÷ months) is still shown next to an invoice, for reference only.
 export const INVOICE_TYPES = [
   { value: "Monthly", label: "Monthly", months: 1 },
   { value: "Quarterly", label: "Quarterly (3 months)", months: 3 },
@@ -100,27 +100,14 @@ export function invoiceStatusLabel(inv) {
   return invoiceBalance(inv) > 0 ? "Partially Collected" : "Collected";
 }
 
-// Saves a confirmed invoice. `lab` is the full lab record (creditDays for the due date, region for the
-// currency, mrr for the Pro-Rata step). MRR rule (Oct 2026):
-//  - Recurring (Monthly / Quarterly / Half-yearly / Annual) → MRR is SET to sub total ÷ its months
-//    (a ₹60,000 half-yearly invoice → MRR ₹10,000), and it covers that many months;
-//  - Pro-Rata → its sub_total is ADDED to the current MRR (e.g. an add-on billed mid-cycle), until the next
-//    recurring invoice sets MRR again;
-//  - Either type dated before the lab's latest recurring invoice → MRR doesn't change (invoiceMovesMrr).
-// Returns { id, newMrr }.
-// `collected` and `settlementDate` are optional: an invoice entered after it was already paid.
-// Does a new invoice move MRR? Only the newest counts (decision Nov 4 2026): one dated before the lab's latest recurring
-// invoice is history, kept for the record, and leaves MRR alone. `labInvoices` = this lab's current invoices.
-export function invoiceMovesMrr(labInvoices, invoiceDate) {
-  return !labInvoices.some((iv) => isRecurringInvoice(iv.invoiceType) && iv.invoiceDate > invoiceDate);
-}
-
+// Saves a confirmed invoice. `lab` is the full lab record (creditDays for the due date, region for the currency).
+// It never changes the lab's MRR (decision Dec 4 2026 — MRR is only what the CSM types in, later synced from the MRR sheet).
+// `collected` and `settlementDate` are optional: an invoice entered after it was already paid. Returns { id }.
 export async function saveInvoice({ lab, invoiceNumber, invoiceType, invoiceDate, subTotal, total, extractedOk, sourceFilename, csmId, collected = 0, settlementDate = null }) {
   const creditDays = lab.creditDays;
   const dueDate = dueDateFor(invoiceDate, creditDays);
   const currency = nativeCurrency(lab.region);
-  const existing = await fetchInvoicesForLab(lab.id);
-  const movesMrr = invoiceMovesMrr(existing, invoiceDate);
+  const sym = currency === "USD" ? "$" : "₹";
 
   const { data, error } = await supabase
     .from("invoices")
@@ -148,48 +135,17 @@ export async function saveInvoice({ lab, invoiceNumber, invoiceType, invoiceDate
     logActivity(lab.id, {
       kind: "Collections Update",
       title: collected >= total ? "Invoice marked fully collected" : "Payment logged against invoice",
-      meta: `${currency === "USD" ? "$" : "₹"}${Number(collected).toLocaleString("en-IN")} collected against ${invoiceNumber}, settled ${settlementDate}`,
+      meta: `${sym}${Number(collected).toLocaleString("en-IN")} collected against ${invoiceNumber}, settled ${settlementDate}`,
       csmId,
     }).catch((err) => console.error(err));
   }
-
-  if (!movesMrr) {
-    await logActivity(lab.id, {
-      kind: "Invoice Uploaded",
-      title: `${invoiceTypeLabel(invoiceType)} invoice ${invoiceNumber} added — older invoice, MRR unchanged`,
-      meta: `Dated ${invoiceDate}, before the latest recurring invoice; due ${dueDate}`,
-      csmId,
-    }).catch((err) => console.error(err));
-    return { id: data.id, newMrr: Number(lab.mrr) || 0, mrrChanged: false };
-  }
-
-  if (isRecurringInvoice(invoiceType)) {
-    const previousMrr = Number(lab.mrr) || 0;
-    const months = invoiceMonths(invoiceType);
-    // Normally just this invoice's monthly figure; a Pro-Rata invoice dated after it still adds on top.
-    const newMrr = invoiceImpliedMrr([...existing, { invoiceType, invoiceDate, subTotal }]);
-    const s$ = currency === "USD" ? "$" : "₹";
-    await updateLabMRR(lab.id, newMrr, lab.region);
-    await logActivity(lab.id, {
-      kind: "Invoice Uploaded",
-      title: `${invoiceTypeLabel(invoiceType)} invoice ${invoiceNumber} — MRR updated`,
-      meta: `MRR set to ${s$}${newMrr.toLocaleString("en-IN")}${months > 1 ? ` (${s$}${subTotal.toLocaleString("en-IN")} ÷ ${months} months)` : ""} (was ${s$}${previousMrr.toLocaleString("en-IN")}); covers ${invoiceDate} to ${coveredUntil(invoiceType, invoiceDate)}; due ${dueDate}`,
-      csmId,
-    }).catch((err) => console.error(err));
-    return { id: data.id, newMrr, mrrChanged: true };
-  }
-
-  const sym = currency === "USD" ? "$" : "₹";
-  const previousMrr = Number(lab.mrr) || 0;
-  const newMrr = previousMrr + subTotal;
-  await updateLabMRR(lab.id, newMrr, lab.region, "invoice");
   await logActivity(lab.id, {
     kind: "Invoice Uploaded",
-    title: `Pro-Rata invoice ${invoiceNumber} — MRR increased`,
-    meta: `MRR ${sym}${previousMrr.toLocaleString("en-IN")} → ${sym}${newMrr.toLocaleString("en-IN")} (+${sym}${subTotal.toLocaleString("en-IN")}), ${sym}${total.toLocaleString("en-IN")} due ${dueDate}. The next recurring invoice sets MRR again.`,
+    title: `${invoiceTypeLabel(invoiceType)} invoice ${invoiceNumber} added`,
+    meta: `${sym}${Number(total).toLocaleString("en-IN")} dated ${invoiceDate}${isRecurringInvoice(invoiceType) ? `, covers to ${coveredUntil(invoiceType, invoiceDate)}` : ""}; due ${dueDate}`,
     csmId,
   }).catch((err) => console.error(err));
-  return { id: data.id, newMrr, mrrChanged: true };
+  return { id: data.id };
 }
 
 export async function updateInvoiceCollected(invoiceId, manualAmount, totalOwed, labId, csmId, invoiceNumber, region, settlementDate = null) {
@@ -215,39 +171,11 @@ export async function updateInvoiceCollected(invoiceId, manualAmount, totalOwed,
   return fullyCollected ? "Collected" : "Partially Collected";
 }
 
-// ---- editing / deleting an invoice ----
-//
-// What the invoices imply MRR should be: the newest recurring invoice's monthly equivalent (sub total ÷ months) plus
-// every Pro-Rata sub_total dated after it (or, with no recurring invoice yet, all Pro-Rata sub_totals). Used only as a
-// before/after DIFFERENCE when an invoice is edited or deleted, so the lab's MRR moves by exactly what the
-// change implies — a manual MRR edit or a Lost-after-Purchase reduction made since is kept, not wiped.
-export function invoiceImpliedMrr(invoices) {
-  const byDate = invoices.slice().sort((a, b) => (a.invoiceDate || "").localeCompare(b.invoiceDate || ""));
-  let lastMonthlyIdx = -1;
-  byDate.forEach((iv, i) => { if (isRecurringInvoice(iv.invoiceType)) lastMonthlyIdx = i; });
-  const base = lastMonthlyIdx >= 0 ? monthlyEquivalent(byDate[lastMonthlyIdx].invoiceType, byDate[lastMonthlyIdx].subTotal) : 0;
-  return base + byDate.slice(lastMonthlyIdx + 1).filter((iv) => iv.invoiceType === "ProRata").reduce((s, iv) => s + iv.subTotal, 0);
-}
-
-async function applyInvoiceMrrDelta(lab, before, after, csmId, why) {
-  const delta = Math.round((after - before) * 100) / 100;
-  if (!delta) return Number(lab.mrr) || 0;
-  const previousMrr = Number(lab.mrr) || 0;
-  const newMrr = Math.max(0, previousMrr + delta);
-  await updateLabMRR(lab.id, newMrr, lab.region, "invoice");
-  const sym = lab.region === "ROW" ? "$" : "₹";
-  await logActivity(lab.id, {
-    kind: "MRR Updated",
-    title: `MRR set to ${sym}${newMrr.toLocaleString("en-IN")}`,
-    meta: `${delta > 0 ? "+" : "−"}${sym}${Math.abs(delta).toLocaleString("en-IN")} — ${why}`,
-    csmId,
-  }).catch((err) => console.error(err));
-  return newMrr;
-}
+// ---- editing / deleting an invoice (neither changes MRR) ----
 
 // Edits an invoice's number / type / date / amounts (due date is recomputed from the new date + credit
-// days). `labInvoices` = this lab's current invoices (to work out the MRR effect). Returns { newMrr }.
-export async function updateInvoice(inv, { invoiceNumber, invoiceType, invoiceDate, subTotal, total, settlementDate }, lab, labInvoices, csmId) {
+// days). Doesn't touch MRR.
+export async function updateInvoice(inv, { invoiceNumber, invoiceType, invoiceDate, subTotal, total, settlementDate }, lab, csmId) {
   const dueDate = dueDateFor(invoiceDate, lab.creditDays);
   const { data: updated, error } = await supabase.from("invoices").update({
     invoice_number: invoiceNumber, invoice_type: invoiceType, invoice_date: invoiceDate, due_date: dueDate,
@@ -255,8 +183,6 @@ export async function updateInvoice(inv, { invoiceNumber, invoiceType, invoiceDa
   }).eq("id", inv.id).select("id");
   if (error) throw error;
   if (!updated || !updated.length) throw new Error("The invoice wasn't updated — you may not have access to this lab.");
-  const before = invoiceImpliedMrr(labInvoices);
-  const after = invoiceImpliedMrr(labInvoices.map((iv) => (iv.id === inv.id ? { ...iv, invoiceType, invoiceDate, subTotal } : iv)));
   const sym = lab.region === "ROW" ? "$" : "₹";
   await logActivity(lab.id, {
     kind: "Invoice Uploaded",
@@ -264,23 +190,17 @@ export async function updateInvoice(inv, { invoiceNumber, invoiceType, invoiceDa
     meta: `${invoiceTypeLabel(invoiceType)}, ${invoiceDate}, sub total ${sym}${subTotal.toLocaleString("en-IN")}, total ${sym}${total.toLocaleString("en-IN")}, due ${dueDate}${settlementDate ? `, settled ${settlementDate}` : ""}`,
     csmId,
   }).catch((err) => console.error(err));
-  const newMrr = await applyInvoiceMrrDelta(lab, before, after, csmId, `invoice ${invoiceNumber} edited`);
-  return { newMrr };
 }
 
-// Deletes an invoice (and any payment recorded against it). Returns { newMrr }.
-export async function deleteInvoice(inv, lab, labInvoices, csmId) {
+// Deletes an invoice (and any payment recorded against it). Doesn't touch MRR.
+export async function deleteInvoice(inv, lab, csmId) {
   const { data: deleted, error } = await supabase.from("invoices").delete().eq("id", inv.id).select("id");
   if (error) throw error;
   if (!deleted || !deleted.length) throw new Error("The invoice wasn't deleted — you may not have access to this lab.");
-  const before = invoiceImpliedMrr(labInvoices);
-  const after = invoiceImpliedMrr(labInvoices.filter((iv) => iv.id !== inv.id));
   await logActivity(lab.id, {
     kind: "Invoice Uploaded",
     title: `Invoice ${inv.invoiceNumber} deleted`,
     meta: `${invoiceTypeLabel(inv.invoiceType)} invoice dated ${inv.invoiceDate}${inv.collectedManual ? ` (had ${inv.collectedManual} collected against it)` : ""}`,
     csmId,
   }).catch((err) => console.error(err));
-  const newMrr = await applyInvoiceMrrDelta(lab, before, after, csmId, `invoice ${inv.invoiceNumber} deleted`);
-  return { newMrr };
 }

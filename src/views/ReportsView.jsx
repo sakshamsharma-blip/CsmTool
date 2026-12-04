@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import InboxUpdatesView from "./InboxUpdatesView";
 import { useSessionState } from "../lib/useSessionState";
-import { SUPABASE_CONFIGURED } from "../supabaseClient";
-import { fmtINR, fmtAmount, fmtMoney, toINR, segmentFor, SEG_BANDS } from "../lib/format";
-import { fetchChurnLog, quarterOf } from "../lib/churn";
+import { fmtINR, fmtAmount, toINR, segmentFor, SEG_BANDS } from "../lib/format";
+import ChurnReport from "../components/ChurnReport";
 import { filterLabsByLabType } from "../lib/labs";
 import { useScopedCsm } from "../lib/useScopedCsm";
 import { computeLabRollup } from "../lib/labRollup";
@@ -23,50 +22,13 @@ const SEG_RANGE = Object.fromEntries(SEG_BANDS.map((b, i) => [b.code, i === 0 ? 
 // time), and MRR Breakdown (Segment × CSM matrix, Region/Country splits) — the more granular
 // reporting the old "CS Dashboard 2026" pivot tabs carried that Dashboard's simple bucket
 // counts didn't replace.
-export default function ReportsView({ labs: allLabs, modules = [], viewer, idByName, onOpenLab, showToast, counts }) {
+export default function ReportsView({ labs: allLabs, modules = [], viewer, idByName, onOpenLab, onPatchLab, showToast, counts }) {
   const { isHead, scope, setScope, csmFilter, setCsmFilter, csmNames, teamNames, scopeCsm, teamAll, labType, setLabType } = useScopedCsm(viewer, "reports");
   const labs = useMemo(() => filterLabsByLabType(allLabs, labType), [allLabs, labType]);
   // MRR Breakdown opens first (Nov 23 2026). A new key, so a tab remembered from before doesn't reopen Churn.
   const [tab, setTab] = useSessionState("reports.view", "mrr");
 
-  const [churnRows, setChurnRows] = useState([]);
-  const [loadingChurn, setLoadingChurn] = useState(SUPABASE_CONFIGURED);
-  const [churnError, setChurnError] = useState(null);
-  const [typeFilter, setTypeFilter] = useSessionState("reports.typeFilter", "");
-
-  async function loadChurn() {
-    if (!SUPABASE_CONFIGURED) { setLoadingChurn(false); return; }
-    setLoadingChurn(true);
-    setChurnError(null);
-    try { setChurnRows(await fetchChurnLog()); }
-    catch (err) { setChurnError(err.message || "Failed to load churn log."); }
-    finally { setLoadingChurn(false); }
-  }
-  useEffect(() => { loadChurn(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
-
-  const labsById = {};
-  labs.forEach((l) => { labsById[l.id] = l; });
-  const nameById = {};
-  Object.entries(idByName || {}).forEach(([n, id]) => { nameById[id] = n; });
-
   const scopeLabel = teamAll ? "the whole team" : scopeCsm;
-
-  // ---- Churn Report ----
-  const churnFiltered = useMemo(() => churnRows
-    .filter((r) => {
-      const csmName = nameById[r.csmId] || labsById[r.labId]?.csm;
-      if (labType && !labsById[r.labId]) return false;
-      return !scopeCsm || csmName === scopeCsm;
-    })
-    .filter((r) => !typeFilter || r.churnType === typeFilter)
-    .sort((a, b) => new Date(b.churnMonth) - new Date(a.churnMonth)),
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  [churnRows, scopeCsm, typeFilter, labType]);
-
-  const churnedCount = churnFiltered.filter((r) => r.churnType === "Churned").length;
-  const contractionCount = churnFiltered.filter((r) => r.churnType === "Contraction").length;
-  const totalMrrLost = churnFiltered.reduce((s, r) => s + toINR(r.mrrLost, labsById[r.labId]?.region), 0);
-  const totalDueAtChurn = churnFiltered.reduce((s, r) => s + toINR(r.dueAmount, labsById[r.labId]?.region), 0);
 
   // ---- MRR Breakdown ----
   // One row per client (parent lab) with its billed MRR from computeLabRollup — the same numbers Total
@@ -192,51 +154,8 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
       )}
 
       {tab === "churn" && (
-        loadingChurn ? (
-          <div style={{ padding: 30, textAlign: "center", color: "var(--text-faint)" }}>Loading churn log…</div>
-        ) : churnError ? (
-          <div className="error-banner">Couldn't load churn log — {churnError}</div>
-        ) : (
-          <>
-            <div className="summary-grid" style={{ gridTemplateColumns: "repeat(4,1fr)", marginBottom: 14 }}>
-              <div className="stile"><div className="sval" style={{ color: "var(--bad)" }}>{churnedCount}</div><div className="slabel">Churned</div></div>
-              <div className="stile"><div className="sval" style={{ color: "var(--warn)" }}>{contractionCount}</div><div className="slabel">Contractions</div></div>
-              <div className="stile"><div className="sval">{fmtAmount(totalMrrLost)}</div><div className="slabel">Total MRR Impact</div></div>
-              <div className="stile"><div className="sval" style={{ color: totalDueAtChurn > 0 ? "var(--bad)" : "var(--text)" }}>{fmtAmount(totalDueAtChurn)}</div><div className="slabel">Outstanding at Churn</div></div>
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
-              <select className="dash-select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-                <option value="">All Types</option>
-                <option value="Churned">Churned</option>
-                <option value="Contraction">Contraction</option>
-              </select>
-            </div>
-
-            {churnFiltered.length === 0 ? (
-              <div className="table-card" style={{ padding: 30, textAlign: "center", color: "var(--text-faint)" }}>No churn or contraction logged for {scopeLabel} yet.</div>
-            ) : (
-              <div className="table-card"><div className="table-scroll"><table className="child-mini">
-                <thead><tr><th>Lab</th><th>Type</th><th>Month</th><th>Quarter</th><th>CSM</th><th>MRR Impact</th><th>Due at Churn</th><th>Reason</th></tr></thead>
-                <tbody>{churnFiltered.map((r) => {
-                  const lab = labsById[r.labId];
-                  return (
-                    <tr key={r.id}>
-                      <td className="lab-name clickable" onClick={() => onOpenLab(r.labId)}>{lab ? lab.name : r.labId}</td>
-                      <td><span className={`status-pill ${r.churnType === "Churned" ? "status-Inactive" : "status-AtRisk"}`}>{r.churnType}</span></td>
-                      <td>{new Date(r.churnMonth).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</td>
-                      <td>{quarterOf(r.churnMonth)}</td>
-                      <td>{nameById[r.csmId] || lab?.csm || "—"}</td>
-                      <td className="mrr-cell">{lab ? fmtMoney(r.mrrLost, lab.region) : r.mrrLost}</td>
-                      <td className="mrr-cell" style={{ color: r.dueAmount > 0 ? "var(--bad)" : "var(--text-dim)" }}>{lab ? fmtMoney(r.dueAmount, lab.region) : r.dueAmount}</td>
-                      <td style={{ maxWidth: 220, whiteSpace: "normal" }}>{r.reason || "—"}</td>
-                    </tr>
-                  );
-                })}</tbody>
-              </table></div></div>
-            )}
-          </>
-        )
+        <ChurnReport allLabs={allLabs} labs={labs} scopeCsm={scopeCsm} scopeLabel={scopeLabel} viewer={viewer} idByName={idByName}
+          onOpenLab={onOpenLab} onPatchLab={onPatchLab} showToast={showToast} />
       )}
 
       {tab === "mrr" && (

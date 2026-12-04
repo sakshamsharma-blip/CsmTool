@@ -434,16 +434,30 @@ function buildServer(db: Db) {
   })
 
   server.registerTool('churn_log', {
-    description: 'Churn and contraction entries (including features lost after purchase): month, type, MRR lost, dues at the time and reason.',
-    inputSchema: z.object({ since: z.string().optional().describe('YYYY-MM-DD') }),
+    description: 'Churn and contraction events from Financial Reports → Churn Report (including features lost after purchase): effective date, type, category, previous / current MRR, MRR lost, reason, explanation, recovery, and confirmation (a full churn by a CSM is pending until a CSM Lead confirms it; only confirmed entries count in totals).',
+    inputSchema: z.object({
+      since: z.string().optional().describe('YYYY-MM-DD'),
+      include_unconfirmed: z.boolean().optional().describe('Also list pending, rejected and reversed entries (default false: confirmed only)'),
+    }),
     annotations: READ_ONLY,
-  }, async ({ since }) => {
+  }, async ({ since, include_unconfirmed }) => {
     const labs = await loadLabs(db)
     const byId = Object.fromEntries(labs.map((l: Db) => [l.id, l]))
-    let q = db.from('churn_log').select('lab_id,churn_type,churn_month,mrr_lost,due_amount,reason').order('churn_month', { ascending: false })
+    let q = db.from('churn_log').select('*').order('churn_month', { ascending: false })
     if (since) q = q.gte('churn_month', since)
-    const rows = (await must<Db[]>(q.limit(1000))).filter((r: Db) => byId[r.lab_id])
-    return json({ count: rows.length, entries: rows.map((r: Db) => ({ ...r, lab: byId[r.lab_id].name, currency: byId[r.lab_id].currency, lab_id: undefined })) })
+    const rows = (await must<Db[]>(q.limit(1000)))
+      .filter((r: Db) => byId[r.lab_id])
+      .filter((r: Db) => include_unconfirmed || (r.confirmation || 'confirmed') === 'confirmed')
+    return json({
+      count: rows.length,
+      entries: rows.map((r: Db) => ({
+        lab: byId[r.lab_id].name, currency: byId[r.lab_id].currency,
+        type: r.churn_type === 'Churned' ? 'Churn' : 'Contraction', effective_date: r.churn_month, category: r.category,
+        previous_mrr: r.previous_mrr, current_mrr: r.current_mrr, mrr_lost: r.mrr_lost, due_at_the_time: r.due_amount,
+        reason: r.reason_category, explanation: r.explanation || r.reason, recovery_status: r.recovery_status, recovery_mrr: r.recovery_mrr,
+        confirmation: r.confirmation || 'confirmed', source: r.source || 'manual',
+      })),
+    })
   })
 
   return server

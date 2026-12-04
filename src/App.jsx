@@ -374,12 +374,8 @@ export default function App() {
     setAddDrawerPresetParent(null);
   }
 
-  function handleInvoiceMrrUpdate(labId, newMrr) {
-    setLabs((ls) => ls.map((l) => (l.id === labId ? { ...l, mrr: newMrr } : l)));
-  }
-
   // Generic local-state patch after a write that touches fields on `labs` directly (status,
-  // stage tags, health/rating, testimonial) — mirrors handleInvoiceMrrUpdate's pattern so
+  // stage tags, health/rating, testimonial, MRR, churn) — so
   // Lab Detail stays in sync without a full labs refetch.
   function handlePatchLab(labId, patch) {
     setLabs((ls) => ls.map((l) => (l.id === labId ? { ...l, ...patch } : l)));
@@ -684,7 +680,7 @@ export default function App() {
             <ResourcesView modules={modules} myProfileId={idByName[myName]} isHead={viewer.isHead} showToast={showToast} />
           )}
           {view === "reports" && (
-            <ReportsView labs={labs} modules={modules} viewer={viewer} idByName={idByName} onOpenLab={openLabDetail} showToast={showToast} counts={inboxCounts} />
+            <ReportsView labs={labs} modules={modules} viewer={viewer} idByName={idByName} onOpenLab={openLabDetail} onPatchLab={handlePatchLab} showToast={showToast} counts={inboxCounts} />
           )}
           {view === "lab-detail" && detailLab && (
             <LabDetailView
@@ -701,7 +697,6 @@ export default function App() {
               onOpenLab={openLabDetail}
               onReassignCsm={handleReassignCsm}
               onChangePlan={handleChangePlan}
-              onInvoiceMrrUpdate={handleInvoiceMrrUpdate}
               onPatchLab={handlePatchLab}
               onLogCheckin={openLogCheckin}
               onAddChildLab={openAddChildLab}

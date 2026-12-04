@@ -22,7 +22,7 @@ It is **live and in daily use** at `creliocsm360.vercel.app`, and still being ac
 | **Adoption Template** | The catalog of modules/parameters; each is Adoption (base plan) or Expansion (paid add-on), Mandatory or Optional. Module weights total exactly 100%, and so do each module's parameter weights (one-click Rescale). Editable by CSM Leads / Admins |
 | **Plans** | LIMS Starter/Growth/Advance/Premium/Enterprise, each with a default scope |
 | **My Portfolio / Dashboard** | A CSM's own labs and KPIs; Leads / Managers / Admins open on Team View and can switch to My Labs |
-| **Collections** | Invoice-driven only: invoices (PDF upload with auto-extraction), MRR, payments. A feature purchase never writes here |
+| **Collections** | Invoice-driven only: invoices (PDF upload with auto-extraction) and payments. Invoices don't change MRR; a feature purchase never writes here |
 | **Adoption (per lab)** | Each parameter is In plan (To-Do → In Discussion / Demo → Trial → Onboarding / Setup → Live 1–4 → Adopted, forward only, skipping allowed, no waiting times, or Not Required / Not Applicable / Did Not Meet Requirements) or Not in plan (To-Do → Pitching → Trial → Purchased, or Not Required / Not Applicable / Lost). A purchased add-on moves onto the In-plan list at Onboarding / Setup. Two scores out of 100 — Adoption pipeline and Expansion pipeline — and Overall = their average. Every change needs a comment |
 | **Expansion** | Analytics, CSM Performance and Module-wise tabs for the Expansion pipeline, plus Deals & Purchases: deal tracking with Pipeline/Lost/Live MRR, plus a **Features purchased** table (deal won date, Priced / Trial price, lost-after-purchase date and reason); add-on pitches are worked from My Portfolio, Tasks and each lab's Adoption tab |
 | **Visits & Meetings** | Offline (in-person) visits only: log a past visit, or plan a future one (becomes a task) |
@@ -33,7 +33,7 @@ It is **live and in daily use** at `creliocsm360.vercel.app`, and still being ac
 | **Feedback & NPS** | CSMs record feedback collected via Google Form, email or WhatsApp (NPS 0–10, 1–5 rating, given by a lab POC, comment, link) and testimonials (video or written, with topics, rating, publication status and consent). Five tabs: Overview, Lab-wise Report, CSM Performance, Response Details, Testimonials. The report gives a summary in words, monthly feedback / quarterly NPS coverage with who's still due, NPS and rating trends, and breakdowns by CSM, designation and lab, each clicking through to the responses (parent labs) |
 | **Resources** | The team's common documents and training material, plus every module's docs/training links |
 | **Lab History** | Activity log of everything that happens to a lab |
-| **Health, churn, reports** | Manual Health checks, Lab Health (Sentiment) from check-ins, churn logging, Financial Reports |
+| **Health, churn, reports** | Manual Health checks, Lab Health (Sentiment) from check-ins, Financial Reports (MRR Breakdown, Churn Report with Lead-confirmed churn events) |
 
 **Not real yet:** Zoho Books sync (Collections simulates it), full Plan CRUD. Support & Tickets opens Flow, a separate tool.
 
@@ -100,9 +100,12 @@ tests in `tests/`, run against demo mode — first time: `npx playwright install
 
 - Always convert to INR before summing money across labs (Domestic = INR, ROW = USD).
 - Parent/Child billing: **Consolidated** uses the parent's MRR; **Per-Branch** sums the children's.
-- A *Monthly* invoice sets a lab's MRR; a *ProRata* invoice adds to it until the next Monthly invoice.
+- Expansion, Churn, MRR and Collections are four independent sections (Dec 2026): none updates another. A lab's MRR is
+  what its CSM enters on Lab Details; invoices only record billing and never change MRR.
+- Churn and contraction are events in Financial Reports → Churn Report. A CSM's full churn is a request until a CSM Lead
+  confirms it; then the lab is marked Churned and its MRR set to 0 (Reverse puts it back). Contractions never change MRR.
 - Purchasing a feature (Priced or Trial) is recorded on the Expansion tab (`feature_purchases`) — never in Collections,
-  and it doesn't change MRR; "Lost after Purchase" lowers MRR by that feature's charge and logs a Contraction.
+  and it doesn't change MRR; "Lost after Purchase" adds the feature's charge to the Churn Report as a Contraction.
 - `labs.id` is the permanent internal key; `labs.lab_code` is the editable, user-facing "Lab ID".
 - Adoption features are always in scope; Expansion features are pitched and sold.
 - `activity_log.source` accepts only `'system'` and `'checkin'`.

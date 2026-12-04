@@ -134,10 +134,10 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
       from: r.pitch, to,
     });
   }
-  async function confirmPitch({ comment, amount, isTrial, due }) {
+  async function confirmPitch({ comment, amount, isTrial, due, reason }) {
     const { target, from, to } = pendingPitch;
     try {
-      const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, labMrr: lab.mrr, due });
+      const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason });
       if (res.newMrr != null) onPatchLab?.(lab.id, { mrr: res.newMrr });
       setPendingPitch(null);
       await afterChange(res.message, to === "Purchased" || to === "Lost after Purchase");
@@ -298,7 +298,7 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
               if (chargeItem.kind === "purchase") await addPurchaseCharges(chargeItem.id, amount, lab.id, csmId, chargeItem.label, lab.region);
               else await convertItemToChargeable(chargeItem.id, amount, lab.id, csmId, chargeItem.label, lab.region); // bought before purchases had their own record
               setChargeItem(null);
-              await afterChange(`Charges added for ${chargeItem.label} — MRR will update from the next invoice.`, true);
+              await afterChange(`Charges added for ${chargeItem.label}. The lab's MRR is set on Lab Details.`, true);
             } catch (err) { showToast(`⚠ ${err.message}`); }
           }}
         />

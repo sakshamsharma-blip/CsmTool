@@ -19,9 +19,9 @@ export const UPDATE_SEGMENTS = {
   },
   account: {
     label: "Account",
-    sub: "MRR and invoices, plan, CSM, status and billing changes, churn and feedback",
+    sub: "MRR and invoices, plan, CSM, status and billing changes, churn requests / confirmations / contractions and feedback",
     kinds: ["MRR Updated", "Invoice Uploaded", "Plan Changed", "Lab Reassigned", "Status Changed", "Billing Mode Changed",
-      "Lab Churned", "Contraction Logged", "Feedback Recorded"],
+      "Lab Churned", "Contraction Logged", "Churn Requested", "Churn Rejected", "Churn Reversed", "Churn Updated", "Feedback Recorded"],
   },
 };
 export const SEGMENT_KEYS = Object.keys(UPDATE_SEGMENTS);

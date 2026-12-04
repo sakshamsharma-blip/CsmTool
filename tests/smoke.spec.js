@@ -517,3 +517,63 @@ test("Every filter row has Clear filters: greyed out until a filter is set, then
   await page.locator(".filters").first().getByRole("button", { name: /Clear filters/ }).click();
   await expect(page.locator(".filters").first().getByLabel("Status")).toHaveValue("");
 });
+
+test("Churn Report: a CSM's churn is a request until a Lead confirms it; then the lab is Churned with MRR 0", async ({ page }) => {
+  await page.locator(".csm-switcher").selectOption("Suraj Todkar"); // a plain CSM
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  for (const t of ["Overview", "Lab-wise Churn & Contraction", "CSM Performance", "Reason Analysis", "Historical Trends"]) {
+    await expect(page.locator(".churn-subtabs .tabbtn", { hasText: t })).toBeVisible();
+  }
+  await expect(page.locator(".churn-tile", { hasText: "Churned Labs" })).toBeVisible();
+  await expect(page.locator(".churn-tile", { hasText: "Pending Confirmation" })).toBeVisible();
+
+  await page.getByRole("button", { name: "+ Add Churn / Contraction" }).click();
+  const drawer = page.locator(".drawer.show");
+  await drawer.locator(".ss-input").click();
+  await drawer.locator(".ss-input").fill("Medcis");
+  await page.getByRole("option", { name: /Medcis Group/ }).click();
+  await expect(drawer.getByLabel("Previous MRR")).toHaveValue("40000");
+  await expect(drawer.getByLabel("MRR Impact")).toHaveValue("40000");
+  // Reason and explanation are required.
+  await drawer.getByRole("button", { name: "Request Churn" }).click();
+  await expect(drawer.getByRole("alert")).toContainText("reason");
+  await drawer.getByLabel("Reason").selectOption("Competitor");
+  await drawer.getByLabel("Detailed Explanation").fill("Moved to another LIMS after a pricing discussion.");
+  await drawer.getByRole("button", { name: "Request Churn" }).click();
+  await expect(page.getByText(/Churn requested/)).toBeVisible();
+
+  // Only a request: the lab is still Active, with the amber mark.
+  await page.evaluate(() => { location.hash = "#/list"; });
+  const row = page.locator("tr", { hasText: "Medcis Group" }).first();
+  await expect(row.getByText("Churn pending")).toBeVisible();
+  await expect(row.locator(".status-pill", { hasText: /^Active$/ })).toBeVisible();
+
+  // A Lead confirms it: Churned, MRR 0.
+  await page.locator(".csm-switcher").selectOption("Rahul Barge");
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.locator(".churn-subtabs .tabbtn", { hasText: "Lab-wise" }).click();
+  await page.getByLabel("Status").selectOption("pending");
+  await page.locator(".churn-table tbody tr", { hasText: "Medcis Group" }).first().click();
+  await page.locator(".drawer.show").getByRole("button", { name: "Confirm churn" }).click();
+  await expect(page.getByText(/Churn confirmed/)).toBeVisible();
+  await page.evaluate(() => { location.hash = "#/list"; });
+  const churned = page.locator("tr", { hasText: "Medcis Group" }).first();
+  await expect(churned.locator(".status-pill", { hasText: /^Churned$/ })).toBeVisible();
+  await expect(churned.getByText("Churn pending")).toHaveCount(0);
+  await expect(churned.locator(".mrr-cell").first()).toContainText("$0");
+});
+
+test("Lab page: Log Churn / Contraction asks before churning child labs", async ({ page }) => {
+  await page.getByText("iGenetic Diagnostics", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Log Churn / Contraction" })).toBeVisible();
+  await page.getByRole("button", { name: "Log Churn / Contraction" }).click();
+  const drawer = page.locator(".drawer.show");
+  // A parent with child labs asks before churning them too; No is the default.
+  await expect(drawer.getByText(/Churn all of them too\?/)).toBeVisible();
+  await expect(drawer.getByLabel(/No, only/)).toBeChecked();
+  await drawer.getByRole("radio", { name: /Contraction/ }).click();
+  await expect(drawer.getByText(/Churn all of them too\?/)).toHaveCount(0);
+  await expect(drawer.getByLabel("Event Category")).toBeVisible();
+});

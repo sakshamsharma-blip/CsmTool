@@ -77,7 +77,7 @@ function openingMrr(lab, snapsByLab, period) {
 }
 
 // Counted MRR of `labs` at the start of `period` (Consolidated = the parent's own; Per-Branch = the children's), in INR.
-function openingMrrINR(labs, data, period) {
+export function openingMrrINR(labs, data, period) {
   const inSet = new Set(labs.map((l) => l.id));
   return labs.reduce((sum, lab) => {
     const kids = data.allLabs.filter((c) => c.type === "Child" && c.parent === lab.id);

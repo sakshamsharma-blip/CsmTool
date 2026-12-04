@@ -56,14 +56,51 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Parent/Child billing mode**: "Consolidated" = the parent's own `mrr` is the real number,
   children's are ignored. "Per-Branch" (default) = children's `mrr` summed, parent's own ignored.
   This governs whether a lab's MRR should even be directly editable.
-- **Invoices & MRR** (Oct 2026): invoices are recurring — `Monthly` (1), `Quarterly` (3), `HalfYearly` (6),
-  `Annual` (12 months) — or a one-off `ProRata`. A recurring invoice SETS the lab's MRR to sub total ÷ its months
-  (₹60,000 half-yearly → MRR ₹10,000) and covers that many months from its invoice date (`coveredUntil`; shown as
-  "Covers … till" and "Billed up to"). **Settlement date** (`invoices.settlement_date`, 0045, optional): the day a payment settled, latest one for part payments, not in the future; feeds Last Payment (`invoiceLastPayment`), not the Collection KPI or aging. Older rows stay empty. **Enter Manually** opens the upload form with no PDF, and that form takes an already-collected amount + settlement date. A `ProRata` invoice ADDS its sub total to the current MRR until the next
-  recurring invoice. **Only the newest moves MRR** (decision Nov 4 2026, `invoiceMovesMrr`): an invoice of either type dated before the lab's latest recurring invoice is saved for the record and leaves MRR alone, so past billing can be entered in any order. The newest on record still sets MRR even if it's old. Upload defaults the type from the lab's Payment Cycle unless the PDF's "Invoice For …" line
-  says otherwise. Helpers: `INVOICE_TYPES`, `monthlyEquivalent`, `coveredUntil` in `lib/invoices.js`. Editing or
-  deleting an invoice moves MRR only by the difference that change implies (`invoiceImpliedMrr` in
-  `lib/invoices.js`), so manual MRR edits / Lost-after-Purchase drops made since are kept.
+- **Four independent sections (decision Dec 4 2026)**: **Expansion**, **Churn**, **MRR** and **Collections** never update one
+  another. Expansion numbers come only from the Expansion tab; Churn only from churn events (below); a lab's **MRR is only what the
+  CSM types on Lab Details** (later: synced from an MRR sheet — not built yet; that sync must not overwrite a confirmed churned lab's
+  0); Collections only from invoices (later: fetched from a central dashboard — not built yet). The one deliberate link: a churn
+  confirmed by a Lead sets the lab's MRR to 0 (and Reverse puts the previous MRR back). Don't add new cross-section side effects.
+- **Invoices** (Oct 2026; MRR link removed Dec 4 2026): invoices are recurring — `Monthly` (1), `Quarterly` (3), `HalfYearly` (6),
+  `Annual` (12 months) — or a one-off `ProRata`. A recurring invoice covers that many months from its invoice date (`coveredUntil`;
+  shown as "Covers … till" and "Billed up to"); its monthly equivalent (`monthlyEquivalent`) is shown for reference only. **Invoices
+  never change a lab's MRR** — saving, editing or deleting one (`saveInvoice` / `updateInvoice` / `deleteInvoice` in `lib/invoices.js`)
+  only records it (the old "invoice sets / adds to MRR", `invoiceMovesMrr` and `invoiceImpliedMrr` are gone). **Settlement date**
+  (`invoices.settlement_date`, 0045, optional): the day a payment settled, latest one for part payments, not in the future; feeds Last
+  Payment (`invoiceLastPayment`), not the Collection KPI or aging. Older rows stay empty. **Enter Manually** opens the upload form with
+  no PDF, and that form takes an already-collected amount + settlement date. Upload defaults the type from the lab's Payment Cycle
+  unless the PDF's "Invoice For …" line says otherwise. Helpers: `INVOICE_TYPES`, `monthlyEquivalent`, `coveredUntil`.
+- **Churn Report** (Financial Reports → Churn Report, second tab; decision Dec 4 2026; migration 0056; `lib/churn.js`,
+  `components/ChurnReport.jsx`, `components/ChurnDrawer.jsx`):
+  - Every churn / contraction is an **event** in `churn_log` (a lab can have many; none overwrites another): effective date
+    (`churn_month`), type (`Churned` = "Churn" / `Contraction`), category (`CHURN_CATEGORIES`: Full Lab, a module, User Login /
+    License, Sub Center / Branch, Purchased Feature, …), previous / current MRR (lab's own currency), MRR impact `mrr_lost` =
+    previous − current (auto), reason (`CHURN_REASONS`, required), detailed explanation (required, 500 chars), optional recovery
+    (`RECOVERY_STATUSES` Not Recoverable / In Discussion / Recovery Planned / Recovered, recovery MRR, expected date, remarks).
+    Edits are kept in `churn_changes` (history in the drawer). Older rows read as confirmed with Category / Reason "Not set".
+  - **A full Churn by a plain CSM is a request** (`confirmation = 'pending'`): the lab shows an amber **Churn pending** pill (Total
+    Labs — also a Status filter option — and the lab page, with a banner) and nothing else changes. A **CSM Lead / Manager / Admin
+    confirms** it (lab → `Churned`, red pill; MRR → 0, snapshot source `churn`) or **rejects** it with a reason; later a Lead can
+    **Reverse** a confirmed churn (status back to `prev_status`, MRR back to the entry's previous MRR). A Lead's own churn is
+    confirmed straight away. **Contractions need no confirmation and never touch MRR.** The DB trigger `churn_log_lead_actions`
+    (0056) enforces the Lead-only steps; a confirmed churn can't be deleted (Reverse first). A Churned lab has no Change Status button.
+  - **Churning a parent** with child labs warns "Churn all of them too?" (default **No**); Yes adds one Churned entry per child
+    (`parent_event_id`), confirmed / rejected together. A child lab's churn is logged on the child itself.
+  - Entry points: "+ Add Churn / Contraction" on the report, "Log Churn / Contraction" and Change Status → Churned / Contraction on
+    the lab page. **Lost after Purchase** adds a confirmed Contraction on its own (`logLostAfterPurchase`, source
+    `lost_after_purchase`, category Purchased Feature, the feature's monthly charge, the reason picked in the stage dialog + the
+    comment); a trial / free feature adds nothing.
+  - **Only confirmed events count** anywhere (`fetchChurnLog()` returns confirmed; `{ all: true }` adds pending / rejected /
+    reversed for the report). Labs are counted once each; MRR adds up every event; amounts → INR before summing.
+  - Sub-tabs (session `reports.churnTab`): **Overview** (tiles Churned Labs, Contraction Labs, Churned MRR, Contraction MRR, Total
+    MRR Impact, Recovered MRR, Churn Rate = labs churned ÷ labs at the period start, Contraction Rate = contraction MRR ÷ MRR at
+    the start via `openingMrrINR` from `lib/kpi.js`, Pending Confirmation — each vs the Compare With year; yearly and quarter-wise
+    bar charts that click through; "What is Churn & Contraction?"; quick insights; latest entries), **Lab-wise Churn &
+    Contraction** (every entry, search / lab / status / reason filters, CSV export, row → drawer, lab name → that lab's timeline),
+    **CSM Performance** (per CSM vs the compare year; click for month-wise, by-year, reasons and entries), **Reason Analysis**
+    (donut + ranked table, click → its labs; contraction by category), **Historical Trends** (24 months, quarterly year vs year,
+    year on year, CSM × year, CSV). Filters: Reporting Year, Compare With, Quarter, Event Type (+ My Labs / Team View, CSM, Lab
+    Type above). An event belongs to the CSM stored on it (the lab's CSM when logged).
 - **Lab identity, split on purpose**: `labs.id` is the internal primary key, set once at creation,
   referenced by every other table's `lab_id` foreign key — it is never renamed. `labs.lab_code` is
   the separate, freely-editable, user-facing "Lab ID" (unique; case-sensitive at the DB level,
@@ -207,7 +244,8 @@ with the same context and follows the same rules. Read it fully before making ch
   "Inbox" tab on the Adoption, Expansion and Financial Reports pages respectively (`embedded`, same read marks). Nothing new is tracked: they read Lab
   History (`activity_log`) by kind (`UPDATE_SEGMENTS`): Adoption = "Adoption Updated" (In plan stage and In plan ⇄ Not in plan); Expansion = Pitch
   Updated, Expansion Converted, Expansion Update, Expansion Opportunity Added / Updated; Account = MRR Updated, Invoice Uploaded, Plan Changed, Lab
-  Reassigned, Status Changed, Billing Mode Changed, Lab Churned, Contraction Logged, Feedback Recorded. **A new event that should reach an inbox
+  Reassigned, Status Changed, Billing Mode Changed, Lab Churned, Contraction Logged, Churn Requested, Churn Rejected, Churn Reversed,
+  Churn Updated, Feedback Recorded. **A new event that should reach an inbox
   must write `activity_log` with one of those kinds (or add its kind there).** Changes by one person on one lab within 10 min are ONE entry
   ("5 adoption updates", `groupBursts`); opening it lists every change and marks them all read (`activity_reads`, 0054, own rows only). Before
   `UPDATES_START` (2026-11-27) and your own changes count as read. The sidebar Inbox badge = the total of all four.
@@ -281,7 +319,7 @@ with the same context and follows the same rules. Read it fully before making ch
   (`checkinDateBounds` / `isCheckinDateAllowed` in `lib/dates.js`; UI-enforced, no database check). An edit keeps its existing date
   unless the date is changed. Applies to Proactive and Reactive alike; Leads / Admins are not exempt.
 - **Dashboard churn tiles** (overall and per CSM): Churn Count, MRR Churned, ARR Churned, MRR Contraction, MRR
-  Churn % (= MRR Churned ÷ current Total MRR of the view), all time from `churn_log`, by the lab's CSM.
+  Churn % (= MRR Churned ÷ current Total MRR of the view), all time from **confirmed** `churn_log` events, by the lab's CSM.
 - Financial Reports hides people with no labs.
 - **Adoption vs Expansion (per lab)**: In plan = Adoption (tracked only by rollout status, never pitched);
   Not in plan = Expansion (pitched through To Do → Pitching → In Progress → Added → Not Required, plus the
@@ -305,9 +343,9 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Pitch-stage changes** (My Portfolio, Tasks → Pitch Reminders, and each lab's own Adoption tab —
   all three go through `applyPitchStageChange` in `lib/pitch.js`, so they always agree) open a confirm
   dialog with a **required** comment, and every change is written to Lab History as a check-in-sourced
-  entry and to the parameter's own history (`param_changes`). "Lost in Expansion" only records the outcome (and is not offered once a feature has been bought; a bought feature already at either Lost stage counts as lost — score 0, no charges/rollout). "Lost after Purchase" also drops the lab's MRR by
-  the feature's charge (its purchase record on the Expansion tab — older purchases: the newest priced Collections entry) and logs a Contraction in the churn log
-  (Financial Reports); the next recurring invoice resets MRR.
+  entry and to the parameter's own history (`param_changes`). "Lost in Expansion" only records the outcome (and is not offered once a feature has been bought; a bought feature already at either Lost stage counts as lost — score 0, no charges/rollout). "Lost after Purchase" also asks for a **reason**
+  (`CHURN_REASONS`) and adds the feature's charge (its purchase record on the Expansion tab — older purchases: the newest priced
+  Collections entry) to the Churn Report as a confirmed Contraction. It **doesn't change the lab's MRR** (Dec 4 2026).
 - **Visits & Meetings = offline visits only** (type "Visit"). A past visit is logged to Lab
   History; a future one is *planned* as a task (`tasks.type = 'planned-visit'`, due on the visit
   date, owned by the lab's CSM). Calls/emails/WhatsApp/notes are logged only via Log Check-in.
@@ -327,8 +365,8 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Searchable dropdowns**: every lab picker (parents *and* children), country and state uses
   `components/SearchSelect.jsx` (type to filter). Any new picker should use it too.
 - **MRR editing**: any lab (parent or child) can have its own MRR edited in Lab Details. Which
-  value is *counted* still follows billing mode — Consolidated = the parent's own MRR (set by the
-  group's recurring invoice), Per-Branch = sum of the children. ARR = MRR × 12 everywhere.
+  value is *counted* still follows billing mode — Consolidated = the parent's own MRR, Per-Branch = sum
+  of the children. ARR = MRR × 12 everywhere. This manual value is the lab's MRR — nothing else moves it except a confirmed churn (→ 0).
 - **Total Labs and Dashboard tiles**: Total Labs, Parent Labs (Clients), Child Labs.
 - **Due dates & overdue** (Oct 2026): due date = LAST day to pay = start date + credit days − 1 (`dueDateFor` in
   `lib/dates.js`). Invoice Oct 1 + 7 credit days → due Oct 7; Oct 8 = 1 day overdue. Collections items use the
@@ -359,7 +397,7 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Purchasing an Expansion feature** ("Added" stage, or "Mark purchased" on the Adoption tab) asks
   **Priced or Trial** (+ monthly charge if priced), marks it purchased (it stays Not in plan, now tracked by
   rollout status), records the purchase on the **Expansion tab** and logs to Lab History. The feature then shows a "Priced ₹X/mo" or "Trial" tag (Adoption tab, My
-  Portfolio); a trial has "Add charges". Neither purchasing nor adding charges changes MRR — invoices do.
+  Portfolio); a trial has "Add charges". Neither purchasing nor adding charges changes MRR.
   **Collections is invoice-driven only (Oct 30 2026):** a purchase, added charges or Lost after Purchase never write to
   Collections. They live in `feature_purchases` (0042, `lib/purchases.js`): deal-won date, Priced / Trial, charges-added date,
   Active / Lost + lost date and reason, shown in Expansion → "Features purchased". Purchases made before this still have their
@@ -399,7 +437,7 @@ with the same context and follows the same rules. Read it fully before making ch
   Lost deals are left out, every other status counts. The list has Billing and One-time Value columns and a Billing filter; Analytics shows it only as a
   faint "+ One-time <year>" line under the Expansion MRR tile. Feature purchases are always Recurring. **Expansion Tasks** there is `TasksView` itself with `fixedSource="Expansion"`, so it can't drift from Tasks.
 - **Score history**: there is no snapshot table and no scheduled job. A past score = today's `param_states` / `pitch_status` with every later `param_changes` row undone (`lib/scoreHistory.js`), scored by the normal rules with TODAY's template weights and Plans, so changing a weight changes past numbers too. A lab counts only from `labs.created_at`. Any new code that changes a parameter's stage or In plan must keep writing `param_changes` in the formats that file parses.
-- **KPI Management** (sidebar, `views/KpiView.jsx`, `lib/kpi.js`, migration 0044 `kpi_settings` / `kpi_csm_targets`; decision Nov 2 2026). Starting weight / target: Adoption 30 / 75, POC Check-in 10 / 90, Retention 20 / 100, Expansion 15 / 70, Collection 15 / 95, Task Closure 10 / 90. Adoption and Expansion = average pipeline score of the clients at period end. POC Check-in = Proactive check-ins done ÷ owed from each POC's monthly minimum (done capped per POC per month; a running month's full minimum counts). Retention = 1 − (MRR Churned + Contraction in the period) ÷ MRR at the period's start (from `mrr_snapshot`, billing-mode aware, INR). Collection = invoices due in the period so far: collected ÷ total, INR. Task Closure = the owner's one-off tasks: Done ÷ (Done + past due). With a due date it belongs to the period it's due in (closed early counts straight away, open counts once Overdue — after its due date, or today after its due time); with none it counts in the period it was closed (decision Nov 4 2026), and not while open; recurring left out. Points = min(actual ÷ target, 100%) × weight; KPI score = points ÷ weights counted × 100, a KPI with nothing to measure is left out. Weights (total exactly 100) and team targets are Lead / Admin editable, with optional per-CSM target overrides; not versioned, so a new target also re-reads past periods. If those tables can't be read, the defaults in `lib/kpi.js` apply. A plain CSM sees only their own report. No photos of people. The sidebar's Planned section (Automation, Settings) was removed.
+- **KPI Management** (sidebar, `views/KpiView.jsx`, `lib/kpi.js`, migration 0044 `kpi_settings` / `kpi_csm_targets`; decision Nov 2 2026). Starting weight / target: Adoption 30 / 75, POC Check-in 10 / 90, Retention 20 / 100, Expansion 15 / 70, Collection 15 / 95, Task Closure 10 / 90. Adoption and Expansion = average pipeline score of the clients at period end. POC Check-in = Proactive check-ins done ÷ owed from each POC's monthly minimum (done capped per POC per month; a running month's full minimum counts). Retention = 1 − (confirmed MRR Churned + Contraction in the period) ÷ MRR at the period's start (from `mrr_snapshot`, billing-mode aware, INR). Collection = invoices due in the period so far: collected ÷ total, INR. Task Closure = the owner's one-off tasks: Done ÷ (Done + past due). With a due date it belongs to the period it's due in (closed early counts straight away, open counts once Overdue — after its due date, or today after its due time); with none it counts in the period it was closed (decision Nov 4 2026), and not while open; recurring left out. Points = min(actual ÷ target, 100%) × weight; KPI score = points ÷ weights counted × 100, a KPI with nothing to measure is left out. Weights (total exactly 100) and team targets are Lead / Admin editable, with optional per-CSM target overrides; not versioned, so a new target also re-reads past periods. If those tables can't be read, the defaults in `lib/kpi.js` apply. A plain CSM sees only their own report. No photos of people. The sidebar's Planned section (Automation, Settings) was removed.
 
 - **Sidebar icons** (Nov 2026): `components/NavIcons.jsx`, inline SVG glyphs on coloured tiles (`--ic-*` in `index.css`), not emoji. New sidebar items add a glyph there.
 
@@ -447,7 +485,7 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Still conceptual / not real yet**: Zoho Books sync for Collections (currently simulated/
   manual), full Plan CRUD beyond toggling module/param membership. **Support & Tickets** is a sidebar link that opens
   Flow (https://creliohealthflow.vercel.app/, the CS ↔ Product escalation tracker) in a new tab.
-- Latest migration: `0055_expansion_one_time.sql`; **0001–0055 are all applied** (Dec 2 2026). After 0035 the RLS helpers are `private.current_profile_id()`, `private.is_lead_or_admin()`,
+- Latest migration: `0056_churn_events.sql` (Churn Report events, Lead confirmation, `churn_changes`) — 0001–0056 are applied (0056 on Dec 4 2026). After 0035 the RLS helpers are `private.current_profile_id()`, `private.is_lead_or_admin()`,
   `private.is_admin()` (not API-exposed) — new policies must call those, not `public.*`. Applied
   migrations are now listed in `supabase_migrations.schema_migrations` — when you run a new file, also add its row
   there (see the note at the top of 0026).

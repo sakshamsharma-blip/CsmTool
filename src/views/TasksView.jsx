@@ -247,7 +247,7 @@ export default function TasksView({ labs: allLabs, modules, plans, viewer, idByN
       from: openItem.stage.current, to,
     });
   }
-  async function confirmStage({ comment, amount, isTrial, due }) {
+  async function confirmStage({ comment, amount, isTrial, due, reason }) {
     const { item, target, from, to } = pending;
     try {
       const csmId = idByName[item.lab.csm] || actorId;
@@ -256,7 +256,7 @@ export default function TasksView({ labs: allLabs, modules, plans, viewer, idByN
         await setParamStatus(target.labId, item.r, to, comment, csmId, { canStepBack: isHead, due });
         message = `${target.label}: ${from} → ${to}.`;
       } else {
-        const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, labMrr: item.lab.mrr, due });
+        const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason });
         if (res.newMrr != null) onPatchLab?.(target.labId, { mrr: res.newMrr });
         message = res.message;
       }

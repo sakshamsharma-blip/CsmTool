@@ -104,7 +104,7 @@ export async function convertItemToChargeable(itemId, amount, labId, csmId, labe
   logActivity(labId, {
     kind: "Collections Update",
     title: "Charges added (trial → priced)",
-    meta: `${label || "Item"} now billed at ${region === "ROW" ? "$" : "₹"}${Number(amount).toLocaleString("en-IN")}/mo — MRR updates from the next invoice`,
+    meta: `${label || "Item"} now billed at ${region === "ROW" ? "$" : "₹"}${Number(amount).toLocaleString("en-IN")}/mo`,
     csmId,
   }).catch((err) => console.error(err));
 }
@@ -153,7 +153,7 @@ export function labCollectionsSummary(items, creditDays) {
 }
 
 // Edits a Collections item's description and (for a priced item) the amount owed. Status follows the
-// amounts, same as everywhere else. MRR is not touched — it follows invoices.
+// amounts, same as everywhere else. MRR is not touched.
 export async function updateCollectionsItem(item, { label, amount }, labId, csmId, region) {
   const patch = { label };
   if (!item.isTrial) {

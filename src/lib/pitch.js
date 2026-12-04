@@ -2,9 +2,7 @@ import { supabase } from "../supabaseClient";
 import { markParamIncluded, markModuleInScope, recordParamChange, normalizePitch, STATUS_ACTIVE, PURCHASED_START_STATUS } from "./adoption";
 import { recordPurchase, fetchActivePurchase, markPurchaseLost } from "./purchases";
 import { logActivity } from "./activity";
-import { updateLabMRR } from "./labs";
-import { logChurn } from "./churn";
-import { todayISO } from "./dates";
+import { logLostAfterPurchase } from "./churn";
 import { syncItemTask, closeItemTasks } from "./tasks";
 
 // Expansion stages for a Not-in-plan parameter (list and order: decision Oct 23 2026). "Purchased" is the one
@@ -12,7 +10,7 @@ import { syncItemTask, closeItemTasks } from "./tasks";
 // Collections is invoice-only and is not written to) and moves the feature onto the In-plan track (see
 // markFeatureAdded below). The two Lost stages are kept at the end: "Lost in Expansion" =
 // the pitch never converted (recorded + logged only). "Lost after Purchase" = it was bought and then lost: the
-// lab's MRR drops by that feature's charge and it's logged as a Contraction (see markLostAfterPurchase).
+// feature's charge goes to the Churn Report as a Contraction; the lab's MRR is untouched (see markLostAfterPurchase).
 // (Onboarding / Setup was removed from this list Oct 26 2026 — onboarding happens on the In-plan list after Purchased.)
 export const PITCH_STATUSES = ["To-Do", "Pitching", "Trial", "Purchased", "Not Required", "Not Applicable", "Lost in Expansion", "Lost after Purchase"];
 // Stages that mean work is under way — an item at one of these has an open task on Tasks (with STATUS_ACTIVE for In-plan items).
@@ -22,7 +20,7 @@ export const PITCH_OPEN_STATUSES = ["To-Do", ...PITCH_ACTIVE_STATUSES];
 export { STATUS_ACTIVE };
 
 // Stage choices for one parameter. Once a feature has been bought it is on the In-plan track (its status
-// dropdown); the only Expansion stage left for it is "Lost after Purchase" (which lowers MRR and logs a
+// dropdown); the only Expansion stage left for it is "Lost after Purchase" (which logs a
 // Contraction) — "Lost in Expansion" only if that's already its stage (older data).
 export function pitchOptionsFor(purchased, currentStage) {
   if (!purchased) return PITCH_STATUSES.filter((s) => s !== "Lost after Purchase" || s === currentStage);
@@ -160,13 +158,11 @@ export async function fetchFeatureCollectionsItems(labId, moduleKey, paramName) 
   return data || [];
 }
 
-// "Lost after Purchase": records the stage (with the optional comment, logged like every stage change),
-// then takes the feature's monthly charge — from its purchase record (older purchases: the newest priced Collections
-// entry) — off the lab's own
-// MRR (never below 0) and logs it as a Contraction so it shows in Reports → Churn Report / Total MRR
-// Impact. A trial/free feature has no charge, so only the stage is recorded. Returns the new MRR (or null
-// when MRR didn't change) so the caller can update the screen.
-export async function markLostAfterPurchase(target, { labMrr, region, csmId, comment, from }) {
+// "Lost after Purchase": records the stage (with the comment, logged like every stage change), marks the purchase lost,
+// and adds a confirmed Contraction of the feature's monthly charge to the Churn Report (decision Dec 4 2026 — the CSM
+// does nothing more). The lab's MRR is NOT changed: MRR is only what the CSM types in. A trial / free feature has no
+// charge, so only the stage is recorded. Returns { lostAmount }.
+export async function markLostAfterPurchase(target, { csmId, comment, from, reason }) {
   const { labId, moduleKey, paramName, level, label } = target;
   const opts = { comment, from, label };
   if (level === "module") await setModulePitchStatus(labId, moduleKey, "Lost after Purchase", csmId, opts);
@@ -182,33 +178,19 @@ export async function markLostAfterPurchase(target, { labMrr, region, csmId, com
     const priced = items.find((i) => !i.is_trial && Number(i.amount) > 0);
     if (priced) { lostAmount = Number(priced.amount); dueAmount = Math.max(0, lostAmount - (Number(priced.collected_manual) || 0)); }
   }
-  if (!lostAmount) return { newMrr: null, lostAmount: 0 };
-
-  const newMrr = Math.max(0, (Number(labMrr) || 0) - lostAmount);
-  await updateLabMRR(labId, newMrr, region, "lost");
-  const sym = region === "ROW" ? "$" : "₹";
-  const trimmed = (comment || "").trim();
-  await logChurn(labId, {
-    churnType: "Contraction",
-    churnMonth: todayISO(),
-    mrrLost: lostAmount,
-    dueAmount,
-    reason: `Lost after purchase: ${label}${trimmed ? ` — ${trimmed}` : ""}`,
-  }, csmId);
-  await logActivity(labId, {
-    kind: "MRR Updated",
-    title: `MRR set to ${sym}${newMrr.toLocaleString("en-IN")}`,
-    meta: `−${sym}${lostAmount.toLocaleString("en-IN")} — ${label} lost after purchase (the next recurring invoice resets MRR)`,
-    csmId,
-  }).catch((err) => console.error(err));
-  return { newMrr, lostAmount };
+  if (!lostAmount) return { lostAmount: 0 };
+  await logLostAfterPurchase({
+    labId, label, moduleKey, paramName: level === "param" ? paramName : null, amount: lostAmount, reasonCategory: reason,
+    comment: (comment || "").trim(), csmId, dueAmount,
+  });
+  return { lostAmount };
 }
 
 // One entry point for every stage change (My Portfolio, Tasks → Pitch Reminders, a lab's Adoption tab), so
 // the three screens can never drift apart. `target` = { labId, moduleKey, paramName, level, label,
 // existingParamState, region }. Returns { newMrr, message } — newMrr is set only when the lab's MRR changed.
 // `due` (optional) = due date for the item's task when it is (still) under way.
-export async function applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, labMrr, due }) {
+export async function applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason }) {
   const isParam = target.level !== "module";
   const item = { labId: target.labId, moduleKey: target.moduleKey, paramName: target.paramName, actorId: csmId };
   if (to === "Purchased") {
@@ -222,13 +204,13 @@ export async function applyPitchStageChange(target, { from, to, comment, amount,
   }
   if (to === "Lost after Purchase") {
     if (isParam) await closeItemTasks(target.labId, target.moduleKey, target.paramName, csmId).catch((err) => console.error(err));
-    const { newMrr, lostAmount } = await markLostAfterPurchase(target, { labMrr, region: target.region, csmId, comment, from });
+    const { lostAmount } = await markLostAfterPurchase(target, { csmId, comment, from, reason });
     const sym = target.region === "ROW" ? "$" : "₹";
     return {
-      newMrr,
+      newMrr: null,
       message: lostAmount
-        ? `${target.label} lost — MRR reduced by ${sym}${lostAmount.toLocaleString("en-IN")} and logged as a Contraction.`
-        : `${target.label} marked Lost after Purchase (no priced charge on record, so MRR is unchanged).`,
+        ? `${target.label} lost — ${sym}${lostAmount.toLocaleString("en-IN")}/month added to the Churn Report as a Contraction.`
+        : `${target.label} marked Lost after Purchase (no priced charge on record, so nothing goes to the Churn Report).`,
     };
   }
   const opts = { comment, from, label: target.label };
