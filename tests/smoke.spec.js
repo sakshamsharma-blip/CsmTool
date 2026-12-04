@@ -565,15 +565,42 @@ test("Churn Report: a CSM's churn is a request until a Lead confirms it; then th
   await expect(churned.locator(".mrr-cell").first()).toContainText("$0");
 });
 
-test("Lab page: Log Churn / Contraction asks before churning child labs", async ({ page }) => {
+test("Lab page: Log Churn / Contraction on a parent must say which lab — all labs, the parent or a child", async ({ page }) => {
   await page.getByText("iGenetic Diagnostics", { exact: true }).click();
-  await expect(page.getByRole("button", { name: "Log Churn / Contraction" })).toBeVisible();
   await page.getByRole("button", { name: "Log Churn / Contraction" }).click();
   const drawer = page.locator(".drawer.show");
-  // A parent with child labs asks before churning them too; No is the default.
-  await expect(drawer.getByText(/Churn all of them too\?/)).toBeVisible();
-  await expect(drawer.getByLabel(/No, only/)).toBeChecked();
+  const which = drawer.getByPlaceholder("Choose all labs, the parent lab or a child lab");
+  await expect(which).toBeVisible();
+  // Required: saving without choosing is refused.
+  await drawer.getByLabel("Reason").selectOption("Competitor");
+  await drawer.getByLabel("Detailed Explanation").fill("Test entry.");
+  await drawer.getByRole("button", { name: /Save|Churn/ }).last().click();
+  await expect(drawer.getByRole("alert")).toContainText("Choose which lab");
+  // All labs churns the parent and every child (named in the warning).
+  await which.click();
+  await page.getByRole("option", { name: /^All labs/ }).click();
+  await expect(drawer.getByText(/This churns all 3 labs/)).toBeVisible();
+  // A child lab: its MRR becomes Previous MRR.
+  await which.click();
+  await page.getByRole("option", { name: /Andheri/ }).click();
+  await expect(drawer.getByLabel("Previous MRR")).toHaveValue("30000");
+  await expect(drawer.getByText(/This churns all/)).toHaveCount(0);
+  // A contraction has no "All labs" choice.
   await drawer.getByRole("radio", { name: /Contraction/ }).click();
-  await expect(drawer.getByText(/Churn all of them too\?/)).toHaveCount(0);
-  await expect(drawer.getByLabel("Event Category")).toBeVisible();
+  await which.click();
+  await expect(page.getByRole("option", { name: /^All labs/ })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /only \(parent lab\)/ })).toBeVisible();
+});
+
+test("Churn Report: a CSM can only pick their own labs", async ({ page }) => {
+  await page.locator(".csm-switcher").selectOption("Suraj Todkar"); // a plain CSM; iGenetic belongs to Rahul Barge
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.getByRole("button", { name: "+ Add Churn / Contraction" }).click();
+  const drawer = page.locator(".drawer.show");
+  await drawer.locator(".ss-input").click();
+  await drawer.locator(".ss-input").fill("iGenetic");
+  await expect(page.getByRole("option", { name: /iGenetic/ })).toHaveCount(0);
+  await drawer.locator(".ss-input").fill("Medcis");
+  await expect(page.getByRole("option", { name: /Medcis Group/ })).toBeVisible();
 });

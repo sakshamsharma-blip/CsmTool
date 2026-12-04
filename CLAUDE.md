@@ -84,8 +84,8 @@ with the same context and follows the same rules. Read it fully before making ch
     **Reverse** a confirmed churn (status back to `prev_status`, MRR back to the entry's previous MRR). A Lead's own churn is
     confirmed straight away. **Contractions need no confirmation and never touch MRR.** The DB trigger `churn_log_lead_actions`
     (0056) enforces the Lead-only steps; a confirmed churn can't be deleted (Reverse first). A Churned lab has no Change Status button.
-  - **Churning a parent** with child labs warns "Churn all of them too?" (default **No**); Yes adds one Churned entry per child
-    (`parent_event_id`), confirmed / rejected together. A child lab's churn is logged on the child itself.
+  - **Churning a parent** with child labs: "All labs" adds one Churned entry per child
+    (`parent_event_id`), confirmed / rejected together. A child lab's churn is logged on the child itself. Picking a parent that has child labs **requires** "Which lab?" (decision Dec 4 2026): **All labs** (churn only — the parent + one entry per child), **the parent lab only**, or **one child lab** (the entry is logged on that child, with its MRR as Previous MRR); this replaced the Yes / No "Churn all of them too?" question. **The lab pickers offer only the person's own labs** (a CSM: their own; a Lead / Admin: the CSM picked in Team View, or every lab).
   - Entry points: "+ Add Churn / Contraction" on the report, "Log Churn / Contraction" and Change Status → Churned / Contraction on
     the lab page. **Lost after Purchase** adds a confirmed Contraction on its own (`logLostAfterPurchase`, source
     `lost_after_purchase`, category Purchased Feature, the feature's monthly charge, the reason picked in the stage dialog + the

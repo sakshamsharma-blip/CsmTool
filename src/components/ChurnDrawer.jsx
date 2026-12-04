@@ -11,6 +11,7 @@ const pickStyle = { width: "100%", border: "1px solid var(--border)", borderRadi
 const MAX = 500;
 
 // Add / edit one churn or contraction event (Financial Reports → Churn Report, and Log Churn on a lab page).
+// `labs` = the labs this person may log on (a CSM: only their own) — the pickers offer nothing else.
 // `event` = the entry being edited, or null to add one. `presetLabId` fills in the lab (lab page). For a Lead, an existing
 // entry also shows Confirm / Reject (pending churn) or Reverse (confirmed churn). Every action is handed to the parent.
 export default function ChurnDrawer({ event, presetLabId, presetType, labs, labsById, isLead, saving, onClose, onSave, onConfirm, onReject, onReverse, onDelete }) {
@@ -29,7 +30,7 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
     recoveryMrr: event?.recoveryMrr != null ? String(event.recoveryMrr) : "",
     expectedRecoveryDate: event?.expectedRecoveryDate || "",
     recoveryRemarks: event?.recoveryRemarks || "",
-    withChildren: false,
+    target: "", // a parent with child labs: "__all" (churn only), "__parent", or a child lab's id — required
   }));
   const [history, setHistory] = useState([]);
   const [rejecting, setRejecting] = useState(false);
@@ -37,26 +38,43 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
   useEffect(() => { if (event?.id) fetchChurnChanges(event.id).then(setHistory); }, [event?.id]);
 
   const set = (k, v) => { setError(""); setForm((f) => ({ ...f, [k]: v })); };
-  const lab = labsById[form.labId];
+  const parentLab = labsById[form.labId];
+  // A parent with child labs must say which lab the entry is for: all labs (churn only), the parent itself, or one child.
+  const childOptions = adding && parentLab && parentLab.type !== "Child"
+    ? labs.filter((c) => c.type === "Child" && c.parent === parentLab.id && c.status !== "Churned").sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+  const childId = form.target && !form.target.startsWith("__") ? form.target : "";
+  const lab = (childId && labsById[childId]) || parentLab;
   const sym = lab?.region === "ROW" ? "$" : "₹";
   const churn = form.churnType === "Churned";
   const prev = parseFloat(form.previousMrr) || 0;
   const cur = churn ? 0 : parseFloat(form.currentMrr) || 0;
   const impact = Math.max(0, prev - cur);
-  const children = adding && lab && lab.type !== "Child" ? labs.filter((c) => c.type === "Child" && c.parent === lab.id && c.status !== "Churned") : [];
+  const allLabsPicked = churn && form.target === "__all";
+  const targetOptions = parentLab ? [
+    ...(churn ? [{ value: "__all", label: `All labs — ${parentLab.name} + ${childOptions.length} child lab${childOptions.length === 1 ? "" : "s"}` }] : []),
+    { value: "__parent", label: `${parentLab.name} only (parent lab)`, hint: parentLab.labCode || parentLab.id },
+    ...labSelectOptions(childOptions),
+  ] : [];
   const locked = !!event && event.churnType === "Churned" && event.confirmation === "confirmed";
 
   function pickLab(id) {
-    setForm((f) => ({ ...f, labId: id, previousMrr: String(labsById[id]?.mrr || ""), withChildren: false }));
+    setForm((f) => ({ ...f, labId: id, target: "", previousMrr: String(labsById[id]?.mrr || "") }));
+    setError("");
+  }
+  function pickTarget(v) {
+    const child = v && !v.startsWith("__") ? v : "";
+    setForm((f) => ({ ...f, target: v || "", previousMrr: String(labsById[child || f.labId]?.mrr || "") }));
     setError("");
   }
   function pickType(t) {
     if (locked) return;
-    setForm((f) => ({ ...f, churnType: t, category: t === "Churned" ? "Full Lab" : f.category === "Full Lab" ? "" : f.category }));
+    setForm((f) => ({ ...f, churnType: t, target: t !== "Churned" && f.target === "__all" ? "" : f.target, category: t === "Churned" ? "Full Lab" : f.category === "Full Lab" ? "" : f.category }));
   }
 
   function save() {
     if (!form.labId) return setError("Select a lab.");
+    if (childOptions.length > 0 && !form.target) return setError(`Choose which lab — ${churn ? "all labs, " : ""}${parentLab.name} only, or one of its child labs.`);
     if (!form.effectiveDate) return setError("Add the effective date.");
     if (form.effectiveDate > todayISO()) return setError("The effective date can't be in the future.");
     if (!churn && !form.category) return setError("Choose what was reduced (category / module).");
@@ -65,7 +83,8 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
     if (!churn && cur >= prev) return setError("Current MRR must be lower than previous MRR for a contraction.");
     if (!form.reasonCategory) return setError("Choose a reason.");
     if (!form.explanation.trim()) return setError("Add the detailed explanation.");
-    onSave({ ...form, category: churn ? "Full Lab" : form.category, childIds: churn && form.withChildren ? children.map((c) => c.id) : [] });
+    const { target: _t, ...rest } = form;
+    onSave({ ...rest, labId: childId || form.labId, category: churn ? "Full Lab" : form.category, childIds: allLabsPicked ? childOptions.map((c) => c.id) : [] });
   }
 
   const statusTone = event?.confirmation === "pending" ? "warn" : event?.confirmation === "confirmed" ? "" : "dim";
@@ -115,8 +134,9 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
                 <div className="field">
                   <label>Lab <span className="req">*</span></label>
                   {adding && !presetLabId
-                    ? <SearchSelect value={form.labId} onChange={pickLab} options={labSelectOptions(labs)} placeholder="Search and select lab" inputStyle={pickStyle} />
+                    ? <SearchSelect value={form.labId} onChange={pickLab} options={labSelectOptions(labs.filter((l) => l.status !== "Churned"))} placeholder="Search and select lab" inputStyle={pickStyle} />
                     : <input readOnly value={lab?.name || form.labId} />}
+                  {!adding && lab?.type === "Child" && labsById[lab.parent] && <div className="hint">Child lab of {labsById[lab.parent].name}.</div>}
                 </div>
                 <div className="field">
                   <label>CSM</label>
@@ -124,6 +144,13 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
                   <div className="hint">The lab's CSM.</div>
                 </div>
               </div>
+              {childOptions.length > 0 && (
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label>Which lab? <span className="req">*</span></label>
+                  <SearchSelect value={form.target} onChange={pickTarget} options={targetOptions} placeholder="Choose all labs, the parent lab or a child lab" inputStyle={pickStyle} />
+                  <div className="hint">{parentLab.name} has {childOptions.length} child lab{childOptions.length === 1 ? "" : "s"}. Pick the one this {churn ? "churn" : "contraction"} is for{churn ? ", or all labs" : ""}.</div>
+                </div>
+              )}
               <div className="field" style={{ maxWidth: 220, marginBottom: 12 }}>
                 <label>Effective Date <span className="req">*</span></label>
                 <input type="date" max={todayISO()} value={form.effectiveDate} onChange={(e) => set("effectiveDate", e.target.value)} aria-label="Effective Date" />
@@ -156,18 +183,9 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
                   This is a request: a CSM Lead confirms it before the lab is marked Churned and its MRR set to 0.
                 </div>
               )}
-              {churn && children.length > 0 && (
+              {allLabsPicked && (
                 <div className="warn-banner" style={{ marginTop: 12, marginBottom: 0 }}>
-                  <div><b>{lab.name} has {children.length} child lab{children.length === 1 ? "" : "s"}:</b> {children.map((c) => c.name).join(", ")}.</div>
-                  <div style={{ marginTop: 6 }}>Churn all of them too?</div>
-                  <div style={{ display: "flex", gap: 16, marginTop: 6 }}>
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                      <input type="radio" name="withChildren" checked={!form.withChildren} onChange={() => set("withChildren", false)} /> No, only {lab.name}
-                    </label>
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                      <input type="radio" name="withChildren" checked={form.withChildren} onChange={() => set("withChildren", true)} /> Yes, churn all {children.length + 1} labs
-                    </label>
-                  </div>
+                  <b>This churns all {childOptions.length + 1} labs:</b> {parentLab.name} and {childOptions.map((c) => c.name).join(", ")}. Each child lab gets its own entry with its own MRR.
                 </div>
               )}
             </div>

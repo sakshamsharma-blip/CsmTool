@@ -740,9 +740,9 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
   }
   function handleChurnSave(form) {
     if (churnDrawer?.event) return runChurn(() => updateChurnEvent(churnDrawer.event, form, churnCtx), "Entry updated.");
-    // The lab's open Collections balance is kept on the entry as "outstanding at the time".
+    // The lab's open Collections balance is kept on the entry as "outstanding at the time" (not when it's logged on a child lab).
     const itemSummary = labCollectionsSummary(collItems, lab.creditDays);
-    const dueAmount = itemSummary.outstanding + invoices.filter(isInvoiceOpen).reduce((s, iv) => s + invoiceBalance(iv), 0);
+    const dueAmount = form.labId !== lab.id ? 0 : itemSummary.outstanding + invoices.filter(isInvoiceOpen).reduce((s, iv) => s + invoiceBalance(iv), 0);
     return runChurn(() => addChurnEvent({ ...form, dueAmount }, churnCtx),
       form.churnType === "Churned" ? (viewer.isHead ? "Churn logged — the lab is now Churned and its MRR 0." : "Churn requested — a CSM Lead will confirm it.") : "Contraction logged.");
   }
@@ -1334,7 +1334,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
       </Modal>
 
 {churnDrawer && (
-        <ChurnDrawer key={churnDrawer.event?.id || "new"} event={churnDrawer.event || null} presetLabId={lab.id} presetType={churnDrawer.type} labs={labs} labsById={labsById}
+        <ChurnDrawer key={churnDrawer.event?.id || "new"} event={churnDrawer.event || null} presetLabId={lab.id} presetType={churnDrawer.type} labs={viewer.isHead ? labs : labs.filter((l) => l.csm === viewer.currentCSM)} labsById={labsById}
           isLead={viewer.isHead} saving={churnSaving} onClose={() => setChurnDrawer(null)} onSave={handleChurnSave}
           onConfirm={handleChurnConfirm} onReject={handleChurnReject} onReverse={handleChurnReverse} onDelete={handleChurnDelete} />
       )}

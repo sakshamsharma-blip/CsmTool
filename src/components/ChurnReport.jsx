@@ -166,6 +166,9 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
   // Rates against the start of the period: churn rate = labs churned ÷ labs that were customers at the start; contraction
   // rate = contraction MRR ÷ MRR at the start (billing-mode aware, from MRR history, as the Retention KPI does).
   const scopedLabs = useMemo(() => labs.filter((l) => !scopeCsm || l.csm === scopeCsm), [labs, scopeCsm]);
+  // Labs that can be picked when adding an entry: a CSM only ever gets their own labs (scopeCsm is always set for them);
+  // a Lead / Admin gets the CSM chosen in Team View, or every lab.
+  const pickLabs = useMemo(() => allLabs.filter((l) => !scopeCsm || l.csm === scopeCsm), [allLabs, scopeCsm]);
   const snapsByLab = useMemo(() => { const o = {}; snaps.forEach((s) => { (o[s.labId] = o[s.labId] || []).push(s); }); return o; }, [snaps]);
   function rates(w) {
     const churnedBefore = new Set(events.filter((e) => isCounted(e) && e.churnType === "Churned" && e.effectiveDate < w.start).map((e) => e.labId));
@@ -344,7 +347,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
           <>
             <div className="filters" style={{ alignItems: "center" }}>
               <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by lab name, ID, CSM, reason…" aria-label="Search churn entries" style={{ minWidth: 240 }} />
-              <span style={{ minWidth: 220 }}><SearchSelect value={fLab} onChange={setFLab} options={labSelectOptions(labs)} emptyLabel="All labs" placeholder="All labs" /></span>
+              <span style={{ minWidth: 220 }}><SearchSelect value={fLab} onChange={setFLab} options={labSelectOptions(scopedLabs)} emptyLabel="All labs" placeholder="All labs" /></span>
               <select className="dash-select" value={fStatus} onChange={(e) => setFStatus(e.target.value)} aria-label="Status">
                 <option value="">All Status</option>{Object.entries(CONFIRMATION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
@@ -491,7 +494,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
 
       {tooltip}
       {drawer && (
-        <ChurnDrawer key={drawer.event?.id || "new"} event={drawer.event || null} labs={labs} labsById={labsById} isLead={isLead} saving={saving}
+        <ChurnDrawer key={drawer.event?.id || "new"} event={drawer.event || null} labs={pickLabs} labsById={labsById} isLead={isLead} saving={saving}
           onClose={() => setDrawer(null)} onSave={onSave} onConfirm={onConfirm} onReject={onReject} onReverse={onReverse} onDelete={onDelete} />
       )}
       {timelineLab && (
