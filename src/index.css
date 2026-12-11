@@ -922,6 +922,10 @@
   .kpi-card-stats{font-size:11.3px; color:var(--text-dim); line-height:1.6; min-width:0;}
   .kpi-card-stats b{color:var(--text);}
   .kpi-card-note{font-size:10.5px; color:var(--text-faint); margin-top:6px;}
+  .kpi-note-link{display:block; background:none; border:0; padding:0; font-family:inherit; text-align:left; cursor:pointer; color:var(--accent, var(--text-dim)); text-decoration:underline dotted;}
+  .kpi-note-link:hover{color:var(--text);}
+  .an-table td.c.clickable{cursor:pointer;}
+  .an-table td.c.clickable:hover{background:var(--surface-2);}
   .kpi-head{display:flex; align-items:center; gap:22px; flex-wrap:wrap; padding:14px 18px; margin-bottom:14px;}
   .kpi-head-num b{display:block; font-size:18px;}
   .kpi-head-num span{font-size:11px; color:var(--text-dim);}

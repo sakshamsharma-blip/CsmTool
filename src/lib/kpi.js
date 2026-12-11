@@ -9,7 +9,7 @@ import { monthsIn } from "./periods";
 //   Adoption / Expansion — average Adoption / Expansion pipeline score of the clients at the period's end.
 //   POC Check-in — Proactive check-ins done ÷ owed, from each POC's monthly minimum (done capped per POC, per month).
 //   Retention — 1 − (MRR Churned + Contraction in the period) ÷ MRR at the period's start.
-//   Collection — of invoices due in the period so far: collected ÷ invoice total, in INR.
+//   Collection — of invoices due in the period so far (plus later ones in the period already fully collected): collected ÷ invoice total, in INR.
 //   Task Closure — one-off tasks: Done ÷ (Done + past due), by due date, or by closing date if no due date. Recurring and
 //   open tasks with no due date = left out.
 // Points = min(actual ÷ target, 100%) × weight. KPI score = points earned ÷ weights counted × 100; a KPI with nothing to
@@ -19,7 +19,7 @@ export const KPI_DEFS = [
   { key: "poc", label: "POC Check-in", icon: "🤝", weight: 10, target: 90, info: "Proactive check-ins done ÷ owed, from each POC's Minimum Proactive Check-ins per Month. Extra check-ins with one POC don't cover a miss on another." },
   { key: "retention", label: "Retention", icon: "🛡️", weight: 20, target: 100, info: "1 − (MRR Churned + MRR Contraction in the period) ÷ MRR at the start of the period." },
   { key: "expansion", label: "Expansion", icon: "🔁", weight: 15, target: 70, info: "Average Expansion pipeline score of the clients at the end of the period." },
-  { key: "collection", label: "Collection", icon: "💰", weight: 15, target: 95, info: "Invoices due in the period so far: amount collected ÷ invoice total, in INR." },
+  { key: "collection", label: "Collection", icon: "💰", weight: 15, target: 95, info: "Invoices due in the period so far, plus any due later in the period that are already fully collected: amount collected ÷ invoice total, in INR." },
   { key: "tasks", label: "Task Closure", icon: "✅", weight: 10, target: 90, info: "One-off tasks: Done ÷ (Done + past due). A task with a due date belongs to the period it's due in: closed early counts straight away, open counts once its due date has passed. A task with no due date counts in the period it was closed, and not while it's open. Recurring tasks are left out." },
 ];
 
@@ -111,7 +111,12 @@ export function computeKpis({ labs, tasks, scores, period, data }) {
   const lost = lostRows.reduce((s, c) => s + toINR(c.mrrLost, byId[c.labId].region), 0);
 
   const lastDay = period.end < today ? period.end : today;
-  const invoices = data.invoices.filter((i) => ids.has(i.labId) && i.dueDate && i.dueDate >= period.start && i.dueDate <= lastDay);
+  // Invoices due in the period so far, plus any due later in the period that are already fully collected —
+  // a payment made early counts straight away (like a task closed early), not only once its due date arrives.
+  const invoices = data.invoices.filter((i) => ids.has(i.labId) && i.dueDate && i.dueDate >= period.start && i.dueDate <= period.end
+    && (i.dueDate <= lastDay || (i.total > 0 && i.collectedManual >= i.total)));
+  // Due later in the period and not fully collected yet: not counted (shown as "coming up" in the KPI's invoice list).
+  const upcoming = data.invoices.filter((i) => ids.has(i.labId) && i.dueDate && i.dueDate > lastDay && i.dueDate <= period.end && !invoices.includes(i));
   const billed = invoices.reduce((s, i) => s + toINR(i.total, byId[i.labId].region), 0);
   const collected = invoices.reduce((s, i) => s + toINR(Math.min(i.collectedManual, i.total), byId[i.labId].region), 0);
 
@@ -132,7 +137,7 @@ export function computeKpis({ labs, tasks, scores, period, data }) {
     expansion: { value: scores.expansion, note: `${scores.clients} client${scores.clients === 1 ? "" : "s"}` },
     poc: { value: owed ? (done / owed) * 100 : null, note: owed ? `${done} of ${owed} check-ins` : "No POC minimums set" },
     retention: { value: open > 0 ? Math.max(0, (1 - lost / open) * 100) : null, note: open > 0 ? `${lostRows.length} churn / contraction` : "No MRR at the start", lost },
-    collection: { value: billed > 0 ? (collected / billed) * 100 : null, note: billed > 0 ? `${invoices.length} invoice${invoices.length === 1 ? "" : "s"} due` : "No invoices due", billed, collected },
+    collection: { value: billed > 0 ? (collected / billed) * 100 : null, note: billed > 0 ? `${invoices.length} invoice${invoices.length === 1 ? "" : "s"} due` : "No invoices due", billed, collected, invoices, upcoming },
     tasks: { value: due.length ? (closed / due.length) * 100 : null, note: due.length ? `${closed} of ${due.length} tasks` : "No tasks to count" },
   };
 }
