@@ -280,7 +280,7 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Resources** (sidebar, `views/ResourcesView.jsx`, table `resources`): team-wide docs / training links + a
   roll-up of every module's links. Each resource has a **Region** — All / Domestic / ROW (0041); the region filter
   for Domestic or ROW also shows "All regions" resources.
-- **Total Labs**: default sort MRR high → low (in INR); columns Lab ID, Lab Name, Type, CSM Name, MRR, Segment,
+- **Total Labs**: default sort MRR high → low (in INR); columns Lab ID, Lab Name, Type, CSM Name, MRR, MRR %, Segment, Credit Days (Dec 11 2026),
   Region, Lab Type, Status, Health, Lab Health (Sentiment), City, State, Country; the first columns stay frozen when scrolling sideways.
   **Every column can be resized** by dragging its header edge (Nov 26 2026; double-click = default, "Reset column widths" next to Clear all;
   `lib/useColumnWidths.js` + `components/ColResizer.jsx`, remembered per signed-in person in that browser's localStorage); Lab Name starts at 280px. Total Labs keeps this React

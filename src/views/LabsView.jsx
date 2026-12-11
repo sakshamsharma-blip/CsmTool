@@ -67,7 +67,8 @@ const LAB_COLS = [
   { key: "id", label: "Lab ID", width: 96 }, { key: "name", label: "Lab Name", width: 280 },
   { key: "type", label: "Type", width: 96 }, { key: "csm", label: "CSM Name", width: 130 },
   { key: "mrr", label: "MRR", width: 170 }, { key: "mrrPct", label: "MRR %", width: 84, title: "This account's share of Total MRR" },
-  { key: "segment", label: "Segment", width: 90 }, { key: "region", label: "Region", width: 96 },
+  { key: "segment", label: "Segment", width: 90 },
+  { key: "creditDays", label: "Credit Days", width: 104, title: "Days the lab has to pay an invoice" }, { key: "region", label: "Region", width: 96 },
   { key: "labType", label: "Lab Type", width: 170 }, { key: "status", label: "Status", width: 104 },
   { key: "health", label: "Health", width: 100 },
   { key: "sentiment", label: "Lab Health (Sentiment)", width: 180, title: "Auto, from logged visit/check-in sentiment — separate from Health" },
@@ -209,6 +210,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
         <td className="mrr-cell">{fmtMoney(l.mrr, l.region)}</td>
         <td className="mrr-cell" title="Share of Total MRR">{totalMRR > 0 ? `${((toINR(l.mrr, l.region) / totalMRR) * 100).toFixed(2)}%` : "—"}</td>
         <td><span className="seg-badge" style={{ background: seg.color }}>{seg.code}</span></td>
+        <td>{l.creditDays ? `${l.creditDays} days` : "—"}</td>
         <td>{l.region}</td>
         <td>{l.labType || <span style={{ color: "var(--text-faint)" }}>—</span>}</td>
         <td><span className={`status-pill ${statusPillClass(l.status)}`}>{l.status}</span>
@@ -337,7 +339,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr><td colSpan="16" style={{ textAlign: "center", color: "var(--text-faint)", padding: 24 }}>No labs match these filters.</td></tr>
+            <tr><td colSpan={LAB_COLS.length} style={{ textAlign: "center", color: "var(--text-faint)", padding: 24 }}>No labs match these filters.</td></tr>
           )}
           {rows.map((r) => (
             <Fragment key={r.id}>
