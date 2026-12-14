@@ -330,10 +330,10 @@ export default function AddLabDrawer({ open, onClose, onSave, labs, csmNames, pl
               <div className="side-card" style={{ marginTop: 4 }}>
                 <h4>Segment Guide (based on MRR)</h4>
                 <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segA)" }}>A</span> ≥ ₹1,00,000</span><span>Enterprise</span></div>
-                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segB)" }}>B</span> ₹75K–99,999</span><span>Premium</span></div>
-                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segC)" }}>C</span> ₹50K–74,999</span><span>Advance</span></div>
-                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segD)" }}>D</span> ₹25K–49,999</span><span>Standard</span></div>
-                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segE)" }}>E</span> ₹0–24,999</span><span>Essential</span></div>
+                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segB)" }}>B</span> ₹50K–99,999</span><span>Premium</span></div>
+                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segC)" }}>C</span> ₹25K–49,999</span><span>Advance</span></div>
+                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segD)" }}>D</span> ₹10K–24,999</span><span>Standard</span></div>
+                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segE)" }}>E</span> ₹0–9,999</span><span>Essential</span></div>
               </div>
             </div>
 

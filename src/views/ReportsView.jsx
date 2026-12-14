@@ -14,7 +14,7 @@ import ClearFilters from "../components/ClearFilters";
 
 const SEG_NAME = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard", E: "Essential" };
 const SEGMENTS = SEG_BANDS.map((b) => b.code);
-// Each segment's MRR range, from the bands themselves: "₹1,00,000 and above", "₹75,000 – ₹99,999", … "₹0 – ₹24,999".
+// Each segment's MRR range, from the bands themselves: "₹1,00,000 and above", "₹50,000 – ₹99,999", … "₹0 – ₹9,999".
 const SEG_RANGE = Object.fromEntries(SEG_BANDS.map((b, i) => [b.code, i === 0 ? `${fmtINR(b.min)} and above` : `${fmtINR(b.min)} – ${fmtINR(SEG_BANDS[i - 1].min - 1)}`]));
 
 // Two tabs leadership actually reviews from the source tracking sheet, neither of which had a

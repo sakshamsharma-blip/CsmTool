@@ -282,10 +282,10 @@ test("Info pop-ups float above the page instead of being clipped", async ({ page
 test("Total Labs: new segment guide, Lab Type + Lab Health filters and the Lab Health count tiles", async ({ page }) => {
   const guide = page.locator(".side-card", { hasText: "Segment Guide" });
   await expect(guide).toContainText("₹1,00,000+ MRR");
-  await expect(guide).toContainText("₹75,000+ MRR");
   await expect(guide).toContainText("₹50,000+ MRR");
   await expect(guide).toContainText("₹25,000+ MRR");
-  await expect(guide).toContainText("₹0–₹24,999 MRR");
+  await expect(guide).toContainText("₹10,000+ MRR");
+  await expect(guide).toContainText("₹0–₹9,999 MRR");
   await expect(page.locator(".tile", { hasText: "Needs Attention (Lab Health)" })).toBeVisible();
   await expect(page.locator(".tile", { hasText: "At Risk (Lab Health)" })).toBeVisible();
   await expect(page.locator("th", { hasText: "Lab Health (Sentiment)" })).toBeVisible();

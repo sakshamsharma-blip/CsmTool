@@ -2,9 +2,9 @@ import { getUsdInrRate } from "./fx";
 
 export const SEG_BANDS = [
   { min: 100000, code: "A", color: "var(--segA)" },
-  { min: 75000, code: "B", color: "var(--segB)" },
-  { min: 50000, code: "C", color: "var(--segC)" },
-  { min: 25000, code: "D", color: "var(--segD)" },
+  { min: 50000, code: "B", color: "var(--segB)" },
+  { min: 25000, code: "C", color: "var(--segC)" },
+  { min: 10000, code: "D", color: "var(--segD)" },
   { min: 0, code: "E", color: "var(--segE)" },
 ];
 export function segmentFor(mrr) {
