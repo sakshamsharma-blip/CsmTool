@@ -22,6 +22,9 @@ export default function TaskDrawer({ task, lab, currentCSM, isHead, csmNames, id
   const [title, setTitle] = useState(task.desc);
   const [details, setDetails] = useState(task.details || "");
   const dueRef = useRef(null);
+  // Due date / time are edited as a draft and saved with Save (decision Dec 14 2026). Saving on every change made typing a
+  // date impossible: the first digit of "14" already formed a valid date (01/…), which was saved, and the box redrew.
+  const [dueDraft, setDueDraft] = useState(null); // null = not being edited; else { due, time }
   const [openedAt] = useState(() => Date.now()); // "Days Elapsed" is counted from when the panel was opened
   const actorId = idByName[currentCSM];
   const canEdit = isHead || task.owner === currentCSM;
@@ -44,6 +47,22 @@ export default function TaskDrawer({ task, lab, currentCSM, isHead, csmNames, id
     finally { setBusy(false); }
   }
   const change = (changes, extra) => run(() => updateTaskFields(task, changes, actorId, extra));
+
+  const savedDue = task.due || "";
+  const savedTime = task.dueTime || "";
+  const draftDue = dueDraft ? dueDraft.due : savedDue;
+  const draftTime = dueDraft ? dueDraft.time : savedTime;
+  const dueDirty = !!dueDraft && (draftDue !== savedDue || (draftDue && draftTime !== savedTime));
+  const editDue = (patch) => setDueDraft({ due: draftDue, time: draftTime, ...patch });
+  async function saveDue() {
+    if (!dueDirty) { setDueDraft(null); return; }
+    await change(draftDue ? { due: draftDue, dueTime: draftTime || null } : { due: null });
+    setDueDraft(null);
+  }
+  function dueKeys(e) {
+    if (e.key === "Enter") { e.preventDefault(); saveDue(); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setDueDraft(null); }
+  }
 
   const comments = updates.filter((u) => u.kind === "comment").slice().reverse();
   const events = updates.filter((u) => u.kind === "event").slice().reverse();
@@ -110,13 +129,25 @@ export default function TaskDrawer({ task, lab, currentCSM, isHead, csmNames, id
                   </select>
                 ) : <b style={{ fontSize: 13 }}>{task.status}</b>}
             </div>
-            <div><label>Due Date</label>
+            <div style={canEdit && !recurring ? { gridColumn: "1 / -1" } : undefined}><label>Due Date</label>
               {canEdit && !recurring ? (
-                <div style={{ display: "flex", gap: 4 }}>
-                  <input ref={dueRef} type="date" style={field} value={task.due || ""} disabled={busy} onChange={(e) => change({ due: e.target.value || null })} />
-                  {task.due && <input type="time" style={{ ...field, width: 110 }} value={task.dueTime || ""} disabled={busy} aria-label="Due time" onChange={(e) => change({ dueTime: e.target.value || null })} />}
-                  {task.due && <button type="button" className="tk-icon-btn" title="Remove due date" onClick={() => change({ due: null })}>✕</button>}
+                <>
+                <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                  <input ref={dueRef} type="date" aria-label="Due date" style={{ ...field, width: 160, ...(dueDirty ? { borderColor: "var(--accent)" } : {}) }} value={draftDue} disabled={busy}
+                    onChange={(e) => editDue({ due: e.target.value })} onKeyDown={dueKeys} />
+                  {draftDue && <input type="time" style={{ ...field, width: 110, ...(dueDirty ? { borderColor: "var(--accent)" } : {}) }} value={draftTime} disabled={busy} aria-label="Due time"
+                    onChange={(e) => editDue({ time: e.target.value })} onKeyDown={dueKeys} />}
+                  {dueDirty ? (
+                    <>
+                      <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: "6px 12px" }} disabled={busy} onClick={saveDue}>Save</button>
+                      <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: "6px 10px" }} disabled={busy} onClick={() => setDueDraft(null)}>Cancel</button>
+                    </>
+                  ) : task.due && <button type="button" className="tk-icon-btn" title="Remove due date" disabled={busy} onClick={() => { setDueDraft(null); change({ due: null }); }}>✕</button>}
                 </div>
+                {dueDirty && <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
+                  Not saved yet — {savedDue ? `was ${fmtDate(savedDue)}${savedTime ? `, ${fmtDueTime(savedTime)}` : ""}` : "no due date before"}. Enter to save, Esc to cancel.
+                </div>}
+                </>
               ) : <b style={{ fontSize: 13 }}>{recurring ? repeatLabel(task) : task.due ? `${fmtDate(task.due)}${task.dueTime ? `, ${fmtDueTime(task.dueTime)}` : ""}` : "No due date"}</b>}
             </div>
           </div>

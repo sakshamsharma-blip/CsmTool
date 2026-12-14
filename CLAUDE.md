@@ -199,7 +199,8 @@ with the same context and follows the same rules. Read it fully before making ch
     collapsed), sortable by due date, tick rows for bulk Mark as Done; Team TAT Summary (Team View, Lead / Admin) and Task
     Source Wise Completion. TAT = completed_at − created_at; on-time = completed on or before the due date.
   - **Side panel**: owner or Lead / Admin can edit title, description, priority, owner, status, due date (or remove it) and
-    delete; anyone who can see the task can comment (`task_updates`, kind comment / event — every change is an activity
+    delete (the due date and time are a draft with **Save / Cancel**, Enter / Esc — decision Dec 14 2026; saving on every
+    keystroke turned the first digit of "14" into a saved "01" and the box jumped); anyone who can see the task can comment (`task_updates`, kind comment / event — every change is an activity
     entry). Tabs: Comments & Updates, Activity History, Related Items; plus a timeline. Edit rights are UI-enforced (the
     tasks RLS policy still lets the assigner update too).
   - Sidebar Tasks shows a green unread count of the signed-in person's tasks created since they last opened Tasks
