@@ -7,12 +7,12 @@ import { fetchLabActivity, logActivity, ACTIVITY_ICONS } from "../lib/activity";
 import {
   fetchAllCollectionsItems, addCollectionsItem, updateItemCollected, convertItemToChargeable,
   updateCollectionsItem, deleteCollectionsItem,
-  logCollectionsReminder, labCollectionsSummary, itemBalance, itemStatusLabel, AGING_COLORS,
+  labDueSummary, dueText, isLateStatus, itemBalance, itemStatusLabel, AGING_COLORS,
 } from "../lib/collections";
 import {
   fetchInvoicesForLab, saveInvoice, updateInvoiceCollected, updateInvoice, deleteInvoice,
   INVOICE_TYPES, isRecurringInvoice, invoiceTypeLabel, monthlyEquivalent, coveredUntil, invoiceTypeForCycle,
-  invoiceBalance, isInvoiceOpen, invoiceStatusLabel, invoiceLastPayment,
+  invoiceBalance, invoiceStatusLabel,
 } from "../lib/invoices";
 import { LAB_TYPES, updateLabStatus, updateLabTestimonial, updateLabDetails, updateLabBillingMode, updateLabMRR, fetchMrrHistory } from "../lib/labs";
 import { HEALTH_STATUSES, isHealthyStatus, logLabPulse } from "../lib/pulse";
@@ -38,6 +38,7 @@ import LabContactsCard from "../components/LabContactsCard";
 import LabDocumentsTab from "../components/LabDocumentsTab";
 import { HINTS } from "../lib/hints";
 import ClearFilters from "../components/ClearFilters";
+import ReminderModal from "../components/ReminderModal";
 
 const SEG_NAME = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard", E: "Essential" };
 const LAB_STATUSES = ["Active", "Inactive", "At Risk"]; // Churned/Contraction go through the Churn modal instead
@@ -81,6 +82,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
   const [activityKind, setActivityKind] = useSessionState("labHistory.kind", ""); // Lab History filter by entry type
 
   const [collItems, setCollItems] = useState([]);
+  const [reminderOpen, setReminderOpen] = useState(null);
   const [loadingColl, setLoadingColl] = useState(SUPABASE_CONFIGURED);
   const [collError, setCollError] = useState(null);
   const [collManualInputs, setCollManualInputs] = useState({});
@@ -585,15 +587,14 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     } catch (err) { showToast(`⚠ ${err.message}`); }
   }
 
-  async function handleLogReminder() {
-    try {
-      await logCollectionsReminder(lab.id, idByName?.[lab.csm], lab.name);
-      setActivity((a) => [
-        { id: "tmp" + Date.now(), source: "system", kind: "Collections Reminder", title: "Reminder sent", meta: `Payment reminder logged for ${lab.name}`, csm_id: idByName?.[lab.csm], created_at: new Date().toISOString() },
-        ...a,
-      ]);
-      showToast("Reminder logged.");
-    } catch (err) { showToast(`⚠ ${err.message}`); }
+  // Log Reminder opens the reminder form (components/ReminderModal.jsx) with what's outstanding right now.
+  function handleLogReminder() {
+    const { outstanding, status } = labDueSummary(collItems, invoices, lab.creditDays);
+    setReminderOpen({ outstanding, status });
+  }
+  function afterReminderSaved() {
+    setReminderOpen(null);
+    fetchLabActivity(lab.id).then(setActivity).catch((err) => console.error(err));
   }
 
   async function handleAddCollItem() {
@@ -741,8 +742,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
   function handleChurnSave(form) {
     if (churnDrawer?.event) return runChurn(() => updateChurnEvent(churnDrawer.event, form, churnCtx), "Entry updated.");
     // The lab's open Collections balance is kept on the entry as "outstanding at the time" (not when it's logged on a child lab).
-    const itemSummary = labCollectionsSummary(collItems, lab.creditDays);
-    const dueAmount = form.labId !== lab.id ? 0 : itemSummary.outstanding + invoices.filter(isInvoiceOpen).reduce((s, iv) => s + invoiceBalance(iv), 0);
+    const dueAmount = form.labId !== lab.id ? 0 : labDueSummary(collItems, invoices, lab.creditDays).outstanding;
     return runChurn(() => addChurnEvent({ ...form, dueAmount }, churnCtx),
       form.churnType === "Churned" ? (viewer.isHead ? "Churn logged — the lab is now Churned and its MRR 0." : "Churn requested — a CSM Lead will confirm it.") : "Contraction logged.");
   }
@@ -1333,6 +1333,12 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
         </div>
       </Modal>
 
+      {reminderOpen && (
+        <ReminderModal key={lab.id} open lab={lab} outstanding={reminderOpen.outstanding} status={reminderOpen.status}
+          viewer={viewer} idByName={idByName} showToast={showToast}
+          onClose={() => setReminderOpen(null)} onSaved={afterReminderSaved} />
+      )}
+
 {churnDrawer && (
         <ChurnDrawer key={churnDrawer.event?.id || "new"} event={churnDrawer.event || null} presetLabId={lab.id} presetType={churnDrawer.type} labs={viewer.isHead ? labs : labs.filter((l) => l.csm === viewer.currentCSM)} labsById={labsById}
           isLead={viewer.isHead} saving={churnSaving} onClose={() => setChurnDrawer(null)} onSave={handleChurnSave}
@@ -1479,15 +1485,8 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
             </div>
 
             {(() => {
-              const itemSummary = labCollectionsSummary(collItems, lab.creditDays);
-              const openInvoices = invoices.filter(isInvoiceOpen);
-              const invOutstanding = openInvoices.reduce((s, iv) => s + invoiceBalance(iv), 0);
-              const invOldestDays = openInvoices.reduce((max, iv) => Math.max(max, Math.floor((Date.now() - new Date(iv.dueDate + "T00:00:00")) / 86400000)), 0);
-              const outstanding = itemSummary.outstanding + invOutstanding;
-              const openCount = itemSummary.openCount + openInvoices.length;
-              const daysOverdue = Math.max(itemSummary.daysOverdue, invOldestDays > 0 ? invOldestDays : 0);
-              const bucket = openCount ? (daysOverdue >= 45 ? "Critical" : daysOverdue >= 30 ? "Overdue" : daysOverdue >= 15 ? "Due Soon" : "Current") : "Current";
-              const lastPayment = [itemSummary.lastPayment, ...invoices.map(invoiceLastPayment)].filter(Boolean).sort((a, b) => new Date(b) - new Date(a))[0] || null;
+              // Status from the oldest unpaid invoice / item (decision Dec 14 2026): Paid up · Upcoming · Due today · Overdue · Critical.
+              const { outstanding, oldestDue, status, lastPayment } = labDueSummary(collItems, invoices, lab.creditDays);
               // Average MRR = average per-month "Total" across this lab's recurring invoices (a quarterly invoice
               // counts as its total ÷ 3, half-yearly ÷ 6, annual ÷ 12). Pro-Rata invoices are one-off top-ups and
               // would skew an MRR-labeled average, so they're left out.
@@ -1498,8 +1497,9 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
               return (
                 <div className="summary-grid" style={{ margin: "12px 0" }}>
                   <div className="stile"><div className="sval">{fmtMoney(outstanding, lab.region)}</div><div className="slabel">Outstanding</div></div>
-                  <div className="stile"><div className="sval">{openCount ? `${daysOverdue}d` : "—"}</div><div className="slabel">Days Overdue</div></div>
-                  <div className="stile"><div className="sval" style={{ color: AGING_COLORS[bucket] }}>{bucket}</div><div className="slabel">Status</div></div>
+                  <div className="stile" title="From the oldest unpaid invoice or item"><div className="sval" style={{ color: isLateStatus(status) || status === "Due today" ? AGING_COLORS[status] : undefined }}>{dueText(status, oldestDue)}</div>
+                    <div className="slabel">{oldestDue ? `Due ${new Date(oldestDue + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : "Due"}</div></div>
+                  <div className="stile"><div className="sval" style={{ color: AGING_COLORS[status] }}>{status}</div><div className="slabel">Status</div></div>
                   <div className="stile"><div className="sval" style={{ fontSize: 12.5 }}>{lastPayment ? new Date(lastPayment).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "—"}</div><div className="slabel">Last Payment</div></div>
                   <div className="stile"><div className="sval">{avgMrr != null ? fmtMoney(avgMrr, lab.region) : "—"}</div><div className="slabel">Average MRR</div></div>
                   <div className="stile" title="Latest date covered by a Monthly / Quarterly / Half-yearly / Annual invoice"><div className="sval" style={{ fontSize: 12.5 }}>{paidUpTo ? new Date(paidUpTo + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—"}</div><div className="slabel">Billed up to</div></div>

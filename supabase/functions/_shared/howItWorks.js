@@ -130,7 +130,8 @@ export const HOW_IT_WORKS = {
     summary: "The due date is the last day to pay. Overdue counts from the next day.",
     explanation: [
       "Due date = invoice date + credit days − 1.",
-      "Aging by days overdue: under 15 Current, 15–29 Due Soon, 30–44 Overdue, 45 or more Critical.",
+      "Each lab's status comes from its oldest unpaid invoice or item: Paid up (nothing outstanding), Upcoming (its due date is still ahead), Due today, Overdue (1–29 days past the due date) or Critical (30 or more days past). The Collections list shows it as e.g. \"Due in 5 days\", \"Due today\" or \"12 days overdue\", with the next due date (decision Dec 14 2026).",
+      "Log Reminder only records that someone chased a lab for payment (how, a note, an optional promised date, optionally a follow-up task). Nothing is sent to the lab, and it doesn't change invoices, the status or the Collection KPI.",
       "Invoices can be uploaded as a PDF or entered manually, and past invoices can be entered with the amount already collected.",
       "Settlement date = the day a payment actually settled. With part payments it holds the latest payment's date. It can't be in the future, and it drives Last Payment. Older payments may have none.",
       "The Collection KPI and aging use the amount collected, not the settlement date, so an invoice settled late still counts as collected.",

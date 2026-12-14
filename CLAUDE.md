@@ -70,6 +70,15 @@ with the same context and follows the same rules. Read it fully before making ch
   Payment (`invoiceLastPayment`), not the Collection KPI or aging. Older rows stay empty. **Enter Manually** opens the upload form with
   no PDF, and that form takes an already-collected amount + settlement date. Upload defaults the type from the lab's Payment Cycle
   unless the PDF's "Invoice For …" line says otherwise. Helpers: `INVOICE_TYPES`, `monthlyEquivalent`, `coveredUntil`.
+- **Payment reminders** (decision Dec 14 2026, `components/ReminderModal.jsx`, `logCollectionsReminder` / `fetchLatestReminders` /
+  `oldestOpenDue` in `lib/collections.js`): "Log Reminder" (Collections page) and "Log Reminder Sent" (a lab's Collections tab) only RECORD
+  that someone chased a lab — nothing is sent. A form asks **Sent via** (Call / Email / WhatsApp / Meeting / Other, required), a **note**
+  (required), an optional promised payment date, and can create a **follow-up task** ("Payment follow-up", type `collection`, owner = the
+  lab's CSM, due in 3 days or on the promised date, optional time; ticked by default and High priority when the lab is Due today / Overdue / Critical).
+  Saved as a Lab History entry (kind "Collections Reminder", channel / note / promised date / outstanding in `details`, `csm_id` = who
+  logged it) that also reaches the **Account inbox**. Collections has a **Last Reminder** column (date · channel, hover for the note and who;
+  grey when it was before the oldest unpaid amount fell due) and a status filter "Past due, not reminded in 7+ days" (Overdue / Critical labs with no reminder in the last 7 days). Reminders don't touch
+  invoices, aging, MRR or the Collection KPI. Older reminders have no details and show without a channel.
 - **Churn Report** (Financial Reports → Churn Report, second tab; decision Dec 4 2026; migration 0056; `lib/churn.js`,
   `components/ChurnReport.jsx`, `components/ChurnDrawer.jsx`):
   - Every churn / contraction is an **event** in `churn_log` (a lab can have many; none overwrites another): effective date
@@ -245,7 +254,7 @@ with the same context and follows the same rules. Read it fully before making ch
   History (`activity_log`) by kind (`UPDATE_SEGMENTS`): Adoption = "Adoption Updated" (In plan stage and In plan ⇄ Not in plan); Expansion = Pitch
   Updated, Expansion Converted, Expansion Update, Expansion Opportunity Added / Updated; Account = MRR Updated, Invoice Uploaded, Plan Changed, Lab
   Reassigned, Status Changed, Billing Mode Changed, Lab Churned, Contraction Logged, Churn Requested, Churn Rejected, Churn Reversed,
-  Churn Updated, Feedback Recorded. **A new event that should reach an inbox
+  Churn Updated, Feedback Recorded, Collections Reminder. **A new event that should reach an inbox
   must write `activity_log` with one of those kinds (or add its kind there).** Changes by one person on one lab within 10 min are ONE entry
   ("5 adoption updates", `groupBursts`); opening it lists every change and marks them all read (`activity_reads`, 0054, own rows only). Before
   `UPDATES_START` (2026-11-27) and your own changes count as read. The sidebar Inbox badge = the total of all four.
@@ -371,6 +380,15 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Due dates & overdue** (Oct 2026): due date = LAST day to pay = start date + credit days − 1 (`dueDateFor` in
   `lib/dates.js`). Invoice Oct 1 + 7 credit days → due Oct 7; Oct 8 = 1 day overdue. Collections items use the
   same rule from their added date. Migration 0029 shifted existing invoice due dates.
+- **Collection status** (decision Dec 14 2026, `labDueSummary` / `collectionStatusFor` / `dueText` / `AGING_COLORS` in `lib/collections.js`):
+  each lab's status comes from its OLDEST unpaid invoice or item and that due date — **Paid up** (nothing outstanding, green), **Upcoming**
+  (due date still ahead, blue), **Due today** (amber, `--coll-today`), **Overdue** (1–29 days past, orange, `--coll-overdue`), **Critical**
+  (30+ days past, red; `CRITICAL_DAYS`). Replaced the old days-late buckets (Current / Due Soon / Overdue / Critical at 45), where an unpaid
+  invoice due today read "Current" like a paid-up lab. Collections columns: Lab, Outstanding, Latest Invoice (newest invoice date, paid or not;
+  hover for number, total, due date), Next Due Date, Status, Due ("Due in 5 days" / "Due today" / "12 days overdue"), Last Payment, Last Reminder; sorted most overdue first, then due today, then upcoming; tiles Total Outstanding · Overdue Labs · Critical · Due This Week (an
+  unpaid amount due today … 6 days ahead). A lab's Collections tab shows the same. The Dashboard's Collections Aging chart uses it too and now
+  counts invoices (it used to read only the old manual items). Due today is not counted as Overdue. The connector's `collections_overview`
+  gives each open invoice the same status.
 - **Adoption Template editing**: changes to a module (name, weight, description) and its parameters (type,
   category, weight, name, description, add/remove) are a DRAFT until "Save Changes"; "Discard" reverts. Plan
   ticks ("Apply Rules"/"Plans") and the module-total Rescale still apply straight away. Modules are ordered by

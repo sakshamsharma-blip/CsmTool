@@ -4,7 +4,8 @@ import { fmtINR, fmtUSD, fmtAmount, fmtMoney, toINR, toUSD, segmentFor } from ".
 import { computeLabRollup } from "../lib/labRollup";
 import { fetchAllLabsAdoption, computeSavedLabScores, averageScores, groupScores, fmtScore } from "../lib/adoption";
 import { fetchAllPitchStatus } from "../lib/pitch";
-import { fetchAllCollectionsItems, labCollectionsSummary, isItemOpen, itemBalance, AGING_COLORS } from "../lib/collections";
+import { fetchAllCollectionsItems, labDueSummary, AGING_COLORS, COLLECTION_STATUSES } from "../lib/collections";
+import { fetchAllInvoices } from "../lib/invoices";
 import { fetchAllTasks, toggleTaskDone as apiToggleTaskDone, addTask as apiAddTask, getOpenTasksFor } from "../lib/tasks";
 import { fetchAllVisits } from "../lib/visits";
 import { fetchAllLabContacts, pocCompliance } from "../lib/labContacts";
@@ -27,6 +28,7 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
   const [adoptionByLab, setAdoptionByLab] = useState({});
   const [pitchByLab, setPitchByLab] = useState({}); // pitch stages feed the adoption score (lib/adoption.js)
   const [collectionsItems, setCollectionsItems] = useState([]);
+  const [invoices, setInvoices] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [visits, setVisits] = useState([]);
   const [contacts, setContacts] = useState([]); // points of contact, for the monthly proactive check-in compliance card
@@ -41,11 +43,13 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
     setLoading(true);
     setError(null);
     try {
-      const [adoption, items, tk, vs, pitch, churn, pocs] = await Promise.all([
+      const [adoption, items, tk, vs, pitch, churn, pocs, inv] = await Promise.all([
         fetchAllLabsAdoption(), fetchAllCollectionsItems(), fetchAllTasks(invert(idByName)), fetchAllVisits(), fetchAllPitchStatus(),
         fetchChurnLog().catch(() => []),
         fetchAllLabContacts().catch(() => []), // table/column may not exist before migrations 0032 / 0042
+        fetchAllInvoices().catch(() => []),
       ]);
+      setInvoices(inv);
       setContacts(pocs);
       setChurnLog(churn);
       setAdoptionByLab(adoption);
@@ -120,19 +124,24 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
   const rowIds = new Set();
   rows.forEach((r) => { rowIds.add(r.id); r.children.forEach((c) => rowIds.add(c.id)); });
   const scopedItems = collectionsItems.filter((i) => rowIds.has(i.labId));
-  // Items can belong to labs in different currencies — convert each to INR before summing.
-  const outstandingTotal = scopedItems.filter(isItemOpen).reduce((s, i) => s + toINR(itemBalance(i), labsById[i.labId]?.region), 0);
-  const collectedTotal = scopedItems.reduce((s, i) => s + toINR(i.collectedManual || 0, labsById[i.labId]?.region), 0);
+  const scopedInvoices = invoices.filter((iv) => rowIds.has(iv.labId));
 
-  // Collections Aging — one bucket per lab (its oldest open item), matching the prototype's
-  // 4-bucket chart rather than a raw item count.
+  // Collections Aging — one status per lab from its oldest unpaid invoice or item (decision Dec 14 2026, same as the
+  // Collections page): Upcoming · Due today · Overdue · Critical; paid-up labs aren't charted. Invoices count as well as
+  // items. Labs can be in different currencies — each amount goes to INR before summing.
   const itemsByLab = {};
   scopedItems.forEach((i) => { (itemsByLab[i.labId] = itemsByLab[i.labId] || []).push(i); });
-  const agingCounts = { Current: 0, "Due Soon": 0, Overdue: 0, Critical: 0 };
-  Object.entries(itemsByLab).forEach(([labId, labItems]) => {
-    const s = labCollectionsSummary(labItems, labsById[labId]?.creditDays);
-    if (s.openCount) agingCounts[s.bucket] += 1;
+  const invByLab = {};
+  scopedInvoices.forEach((iv) => { (invByLab[iv.labId] = invByLab[iv.labId] || []).push(iv); });
+  const agingCounts = Object.fromEntries(COLLECTION_STATUSES.map((st) => [st, 0]));
+  let outstandingTotal = 0;
+  new Set([...Object.keys(itemsByLab), ...Object.keys(invByLab)]).forEach((labId) => {
+    const s = labDueSummary(itemsByLab[labId] || [], invByLab[labId] || [], labsById[labId]?.creditDays);
+    if (!s.openCount) return;
+    agingCounts[s.status] += 1;
+    outstandingTotal += toINR(s.outstanding, labsById[labId]?.region);
   });
+  const collectedTotal = [...scopedItems, ...scopedInvoices].reduce((s, x) => s + toINR(x.collectedManual || 0, labsById[x.labId]?.region), 0);
 
   async function handleToggleDone(task) {
     try { await apiToggleTaskDone(task, idByName[currentCSM]); await loadAll(); } catch (err) { showToast(`⚠ ${err.message}`); }
@@ -230,10 +239,7 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
         <div className="table-card" style={{ padding: "16px 18px", overflow: "visible" }}>
           <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 12 }}>Collections Aging</div>
           <BarChart labelWidth={100} valueFmt={(v) => String(v)} data={[
-            { label: "Current", value: agingCounts.Current, color: AGING_COLORS.Current },
-            { label: "Due Soon", value: agingCounts["Due Soon"], color: AGING_COLORS["Due Soon"] },
-            { label: "Overdue", value: agingCounts.Overdue, color: AGING_COLORS.Overdue },
-            { label: "Critical", value: agingCounts.Critical, color: AGING_COLORS.Critical },
+            ...COLLECTION_STATUSES.filter((st) => st !== "Paid up").map((st) => ({ label: st, value: agingCounts[st], color: AGING_COLORS[st] })),
           ]} />
           <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: 10 }}>{fmtAmount(outstandingTotal)} outstanding · {fmtAmount(collectedTotal)} collected to date</div>
         </div>

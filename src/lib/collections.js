@@ -1,6 +1,7 @@
 import { supabase } from "../supabaseClient";
 import { logActivity } from "./activity";
-import { dueDateFor } from "./dates";
+import { dueDateFor, todayISO } from "./dates";
+import { isInvoiceOpen, invoiceBalance, invoiceLastPayment } from "./invoices";
 
 // Collections tracker — manual, no Zoho Books dependency. Each item has one number that
 // matters: how much has actually been collected so far (`collected_manual`), which a CSM can
@@ -109,47 +110,120 @@ export async function convertItemToChargeable(itemId, amount, labId, csmId, labe
   }).catch((err) => console.error(err));
 }
 
-export async function logCollectionsReminder(labId, csmId, labName) {
+// ---- Payment reminders (decision Dec 14 2026) ----
+// "Log Reminder" records that a CSM chased a lab for payment — nothing is sent to the lab. Each one is a Lab History
+// entry (kind "Collections Reminder", also in the Account inbox) carrying how it was sent, a note, an optional promised
+// payment date and what was outstanding then, in `details`. csmId = who logged it. Reminders logged before this have
+// no details and show without a channel.
+export const REMINDER_CHANNELS = ["Call", "Email", "WhatsApp", "Meeting", "Other"];
+export const REMINDER_KIND = "Collections Reminder";
+
+const fmtShort = (iso) => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
+export function reminderMeta({ channel, note, promisedDate, outstandingText }) {
+  return [
+    `Payment reminder via ${channel}`,
+    outstandingText ? `${outstandingText} outstanding` : null,
+    promisedDate ? `promised by ${fmtShort(promisedDate)}` : null,
+  ].filter(Boolean).join(" · ") + (note ? ` — ${note}` : "");
+}
+
+export async function logCollectionsReminder(labId, csmId, { channel, note, promisedDate, outstanding, outstandingText }) {
   await logActivity(labId, {
-    kind: "Collections Reminder",
+    kind: REMINDER_KIND,
     title: "Reminder sent",
-    meta: `Payment reminder logged${labName ? ` for ${labName}` : ""}`,
+    meta: reminderMeta({ channel, note, promisedDate, outstandingText }),
     csmId,
+    details: { channel, note, promisedDate: promisedDate || null, outstanding: outstanding ?? null },
   });
 }
 
-// ---- Aging (Collections Aging: Current / Due Soon / Overdue / Critical) ----
+// The latest reminder per lab, for the Collections table's Last Reminder column. RLS scopes it to labs you can see.
+export async function fetchLatestReminders() {
+  const { data, error } = await supabase
+    .from("activity_log")
+    .select("lab_id,meta,details,csm_id,created_at")
+    .eq("kind", REMINDER_KIND)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  const latest = {};
+  (data || []).forEach((r) => {
+    if (latest[r.lab_id]) return;
+    latest[r.lab_id] = { at: r.created_at, channel: r.details?.channel || null, note: r.details?.note || null, promisedDate: r.details?.promisedDate || null, csmId: r.csm_id, meta: r.meta || "" };
+  });
+  return latest;
+}
+
+// Due dates of a lab's open items / invoices, oldest first (an item is due added date + credit days − 1, like invoices).
+export function openDueDates(items, invoices, creditDays) {
+  return [
+    ...items.filter(isItemOpen).map((i) => (creditDays != null ? dueDateFor(i.addedDate, creditDays) : i.addedDate)),
+    ...invoices.filter((iv) => iv.dueDate && isInvoiceOpen(iv)).map((iv) => iv.dueDate),
+  ].filter(Boolean).sort();
+}
+// Oldest due date among a lab's open items / invoices — a reminder older than this was sent before the money fell due.
+export function oldestOpenDue(items, invoices, creditDays) {
+  return openDueDates(items, invoices, creditDays)[0] || null;
+}
+
 export function daysSince(dateStr) {
   const then = new Date(dateStr + "T00:00:00");
   const now = new Date();
   return Math.max(0, Math.floor((now - then) / (1000 * 60 * 60 * 24)));
 }
-export function agingBucket(days) {
-  if (days >= 45) return "Critical";
-  if (days >= 30) return "Overdue";
-  if (days >= 15) return "Due Soon";
-  return "Current";
-}
-export const AGING_COLORS = { Current: "var(--ok)", "Due Soon": "var(--accent)", Overdue: "var(--warn)", Critical: "var(--bad)" };
 
-// Per-lab rollup used by both the portfolio-wide Collections list and the Dashboard's
-// Collections Aging chart: which items are still open (a balance remains), how old the oldest
-// one is, and when this lab last had a payment logged. Amounts here stay in the lab's own
-// native currency — callers convert to INR themselves when summing across labs.
-// `creditDays` = the lab's credit period: an item is overdue from the day after its last day to pay
-// (added date + credit days − 1), the same rule as invoices. Without it, days count from the added date.
-export function labCollectionsSummary(items, creditDays) {
-  const open = items.filter(isItemOpen);
-  const outstanding = open.reduce((s, i) => s + itemBalance(i), 0);
-  const oldestDays = open.reduce((max, i) => Math.max(max, daysSince(creditDays != null ? dueDateFor(i.addedDate, creditDays) : i.addedDate)), 0);
-  const paid = items.filter((i) => i.collectedAt).sort((a, b) => new Date(b.collectedAt) - new Date(a.collectedAt));
-  return {
-    outstanding,
-    daysOverdue: open.length ? oldestDays : 0,
-    bucket: open.length ? agingBucket(oldestDays) : "Current",
-    lastPayment: paid[0]?.collectedAt || null,
-    openCount: open.length,
-  };
+// ---- Collection status (decision Dec 14 2026) ----
+// From the lab's OLDEST unpaid amount (invoice or item) and its due date — the last day to pay:
+// Paid up (nothing outstanding) · Upcoming (due date still ahead) · Due today · Overdue (1–29 days past) · Critical (30+).
+// Replaced the old days-late-only buckets (Current / Due Soon / Overdue / Critical), where an unpaid invoice due today read
+// "Current" like a paid-up lab and "Due Soon" meant 15–29 days LATE.
+export const COLLECTION_STATUSES = ["Paid up", "Upcoming", "Due today", "Overdue", "Critical"];
+export const CRITICAL_DAYS = 30;
+export const AGING_COLORS = {
+  "Paid up": "var(--ok)", Upcoming: "var(--accent)", "Due today": "var(--coll-today)", Overdue: "var(--coll-overdue)", Critical: "var(--bad)",
+};
+const dayNumber = (iso) => { const [y, m, d] = iso.split("-").map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
+// Whole days past the due date: 0 on the due date, negative while it's still ahead.
+export function daysPastDue(dueISO) {
+  return dayNumber(todayISO()) - dayNumber(dueISO);
+}
+export function collectionStatusFor(openCount, oldestDue) {
+  if (!openCount) return "Paid up";
+  if (!oldestDue) return "Upcoming";
+  const late = daysPastDue(oldestDue);
+  if (late < 0) return "Upcoming";
+  if (late === 0) return "Due today";
+  return late >= CRITICAL_DAYS ? "Critical" : "Overdue";
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+// "Due in 5 days" / "Due today" / "12 days overdue" / "—".
+export function dueText(status, oldestDue) {
+  if (status === "Paid up" || !oldestDue) return status === "Upcoming" ? "Not due yet" : "—";
+  const late = daysPastDue(oldestDue);
+  if (late < 0) return `Due in ${plural(-late, "day")}`;
+  if (late === 0) return "Due today";
+  return `${plural(late, "day")} overdue`;
+}
+export const isLateStatus = (status) => status === "Overdue" || status === "Critical";
+
+// Per-lab rollup used by the Collections list, a lab's Collections tab and the Dashboard's Collections Aging chart:
+// open invoices + open items, what's outstanding (lab's own currency — callers convert to INR before summing across
+// labs), the oldest unpaid due date and the status from it, whether anything falls due in the next 7 days, last payment.
+export function labDueSummary(items, invoices, creditDays) {
+  const openItems = items.filter(isItemOpen);
+  const openInvoices = invoices.filter(isInvoiceOpen);
+  const outstanding = openItems.reduce((s, i) => s + itemBalance(i), 0) + openInvoices.reduce((s, iv) => s + invoiceBalance(iv), 0);
+  const openCount = openItems.length + openInvoices.length;
+  const dues = openDueDates(items, invoices, creditDays);
+  const oldestDue = openCount ? dues[0] || null : null;
+  const status = collectionStatusFor(openCount, oldestDue);
+  const daysLate = oldestDue ? daysPastDue(oldestDue) : null;
+  const dueThisWeek = dues.some((d) => { const ahead = -daysPastDue(d); return ahead >= 0 && ahead <= 6; });
+  const lastPayment = [
+    ...items.filter((i) => i.collectedAt).map((i) => i.collectedAt),
+    ...invoices.map(invoiceLastPayment),
+  ].filter(Boolean).sort((a, b) => new Date(b) - new Date(a))[0] || null;
+  return { outstanding, openCount, oldestDue, status, daysLate, dueThisWeek, lastPayment };
 }
 
 // Edits a Collections item's description and (for a priced item) the amount owed. Status follows the

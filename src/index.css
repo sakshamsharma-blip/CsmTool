@@ -6,6 +6,7 @@
     --text:#101828; --text-dim:#475467; --text-faint:#94a1b2;
     --ok:#0f9d63; --ok-bg:#e7f7f0;
     --warn:#c2790a; --warn-bg:#fdf1e0; --warn-border:#f3d9ab;
+    --coll-today:#b8860b; --coll-overdue:#e8590c; /* Collections status: Due today amber, Overdue orange */
     --bad:#d13c3c; --bad-bg:#fbe9e9; --bad-border:#f3b8b8;
     --info-text:#1948a8; --info-border:#c8dafc;
     --segA:#16a34a; --segB:#2563eb; --segC:#c2790a; --segD:#7c3aed; --segE:#6b7280;
@@ -35,6 +36,7 @@
     --text:#e6ebf4; --text-dim:#a6b3c8; --text-faint:#71819b;
     --ok:#34d399; --ok-bg:#0f2b22;
     --warn:#f0a431; --warn-bg:#33270f; --warn-border:#5c4515;
+    --coll-today:#e3b341; --coll-overdue:#ff8a4c;
     --bad:#e5484d; --bad-bg:#341a1c; --bad-border:#6b2c2c; --bad-text:#fca5a5;
     --info-text:#8fb4ff; --info-border:#2a4170;
     --indigo-bg:#1e2350; --indigo-text:#a5b4fc; --purple-bg:#2a1f4a; --purple-text:#c4b5fd;
@@ -1166,3 +1168,31 @@ table.col-user-sized td:has(> input, > button, > select, > label), table.col-use
 .churn-tl-item{border:1px solid var(--border); border-left:3px solid var(--stg-exp-2); border-radius:8px; padding:10px 12px; background:var(--surface); font-size:12.5px;}
 .churn-tl-item:hover{background:var(--surface-2);}
 .churn-tl-date{font-size:11px; font-weight:700; color:var(--text-dim); margin-bottom:4px;}
+
+/* Log payment reminder form (components/ReminderModal.jsx, Dec 14 2026). */
+.rm-lab{padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--surface-2); margin-bottom:16px;}
+.rm-lab-name{font-size:13.5px; font-weight:700; color:var(--text);}
+.rm-lab-due{font-size:12.5px; color:var(--text-dim); margin-top:2px;}
+.rm-lab-due b{color:var(--text);}
+.rm-lab-note{font-size:11px; color:var(--text-faint); margin-top:4px;}
+.rm-field{margin-bottom:14px;}
+.rm-label{display:block; font-size:11.5px; font-weight:600; color:var(--text-dim); margin-bottom:6px;}
+.rm-label-row{display:flex; justify-content:space-between; align-items:baseline;}
+.rm-req{color:var(--bad);}
+.rm-opt{font-weight:400; color:var(--text-faint);}
+.rm-count{font-size:10.5px; color:var(--text-faint);}
+.rm-hint{font-size:11px; color:var(--text-faint); margin-top:4px;}
+.rm-input{width:100%; box-sizing:border-box; border:1px solid var(--border); border-radius:7px; padding:8px 10px; font-size:13px; font-family:inherit; background:var(--surface); color:var(--text);}
+.rm-input:focus{outline:none; border-color:var(--accent);}
+.rm-chips{display:flex; gap:6px; flex-wrap:wrap;}
+.rm-chip{border:1px solid var(--border); background:var(--surface); color:var(--text); border-radius:999px; padding:5px 14px; font-size:12px; font-weight:600; font-family:inherit; cursor:pointer;}
+.rm-chip:hover{border-color:var(--accent);}
+.rm-chip.on{background:var(--accent); border-color:var(--accent); color:#fff;}
+.rm-follow{border:1px solid var(--border); border-radius:8px; padding:10px 12px; background:var(--surface);}
+.rm-follow.on{background:var(--surface-2);}
+.rm-follow-head{display:flex; align-items:flex-start; gap:10px; cursor:pointer; margin:0;}
+.rm-follow-head input[type="checkbox"]{width:16px; height:16px; margin:1px 0 0; flex:none; accent-color:var(--accent); cursor:pointer;}
+.rm-follow-title{display:block; font-size:12.5px; font-weight:700; color:var(--text);}
+.rm-follow-sub{display:block; font-size:11px; color:var(--text-faint); margin-top:2px;}
+.rm-follow-grid{display:grid; grid-template-columns:1fr 140px; gap:10px; margin-top:10px; padding-left:26px;}
+.rm-error{color:var(--bad); font-size:12px; margin-top:10px;}

@@ -295,7 +295,7 @@ function buildServer(db: Db) {
   })
 
   server.registerTool('collections_overview', {
-    description: 'Open invoices across the labs you can see: balance, due date and days overdue, in each lab\'s own currency (INR or USD). Optionally one CSM.',
+    description: 'Open invoices across the labs you can see: balance, due date, days overdue and status (Upcoming / Due today / Overdue / Critical), in each lab\'s own currency (INR or USD). Optionally one CSM.',
     inputSchema: z.object({ csm: z.string().optional() }),
     annotations: READ_ONLY,
   }, async ({ csm }) => {
@@ -308,6 +308,8 @@ function buildServer(db: Db) {
       lab: byId[i.lab_id].name, csm: byId[i.lab_id].csm, invoice: i.invoice_number, type: i.invoice_type, invoiceDate: i.invoice_date, dueDate: i.due_date, lastPaymentSettled: i.settlement_date,
       balance: Number(i.total) - Number(i.collected_manual || 0), currency: byId[i.lab_id].currency,
       daysOverdue: i.due_date ? Math.max(0, Math.round((today - Date.parse(i.due_date)) / 864e5)) : 0,
+      // Same wording as the app's Collections status (decision Dec 14 2026): Upcoming · Due today · Overdue (1–29 days) · Critical (30+).
+      status: !i.due_date ? 'Upcoming' : (() => { const late = Math.round((today - Date.parse(i.due_date)) / 864e5); return late < 0 ? 'Upcoming' : late === 0 ? 'Due today' : late >= 30 ? 'Critical' : 'Overdue' })(),
     })).sort((a: Db, b: Db) => b.daysOverdue - a.daysOverdue)
     const total = (cur: string) => open.filter((o: Db) => o.currency === cur).reduce((s: number, o: Db) => s + o.balance, 0)
     return json({ openInvoices: open.length, outstandingINR: total('INR'), outstandingUSD: total('USD'), invoices: open })

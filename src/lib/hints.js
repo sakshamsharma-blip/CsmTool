@@ -13,6 +13,7 @@ export const HINTS = {
   testimonialNote: "e.g. Recorded after the go-live review; mentions faster reports and the support team.",
   labRemarks: "e.g. Uses Machine X for haematology; decision-maker is the owner; prefers WhatsApp.",
   churnReason: "e.g. Moved to a competing LIMS after a pricing discussion; dues cleared.",
+  reminderNote: "e.g. Called the accounts head; they'll clear the November invoice by Friday after the owner signs off.",
   healthNote: "e.g. Positive call, minor billing concern.",
   templateDescription: "e.g. What this covers and how to tell it's working at a lab.",
 };

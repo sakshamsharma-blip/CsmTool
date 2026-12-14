@@ -3,8 +3,8 @@ import { useSessionState } from "../lib/useSessionState";
 import { SUPABASE_CONFIGURED } from "../supabaseClient";
 import { fmtAmount, fmtMoney, toINR } from "../lib/format";
 import { computeLabRollup, flattenRollup } from "../lib/labRollup";
-import { fetchAllCollectionsItems, addCollectionsItem, logCollectionsReminder, labCollectionsSummary, daysSince, agingBucket, AGING_COLORS } from "../lib/collections";
-import { fetchAllInvoices, invoiceBalance, isInvoiceOpen, invoiceLastPayment } from "../lib/invoices";
+import { fetchAllCollectionsItems, addCollectionsItem, fetchLatestReminders, labDueSummary, dueText, isLateStatus, daysSince, AGING_COLORS, COLLECTION_STATUSES, CRITICAL_DAYS } from "../lib/collections";
+import { fetchAllInvoices } from "../lib/invoices";
 import { filterLabsByLabType } from "../lib/labs";
 import { useScopedCsm } from "../lib/useScopedCsm";
 import ScopeToggle from "../components/ScopeToggle";
@@ -15,6 +15,11 @@ import Paginated from "../components/Pager";
 import SearchSelect from "../components/SearchSelect";
 import { labSelectOptions } from "../lib/selectOptions";
 import ClearFilters from "../components/ClearFilters";
+import ReminderModal from "../components/ReminderModal";
+import { toLocalISODate } from "../lib/dates";
+
+// "Past due, not reminded in 7+ days" filter: money past its due date and no reminder logged in the last week.
+const REMIND_GAP_DAYS = 7;
 
 export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpenLab, showToast }) {
   const { isHead, scope, setScope, csmFilter, setCsmFilter, teamNames, scopeCsm, teamAll, labType, setLabType } = useScopedCsm(viewer, "collections");
@@ -22,6 +27,8 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
 
   const [items, setItems] = useState([]);
   const [invoices, setInvoices] = useState([]);
+  const [reminders, setReminders] = useState({});
+  const [reminderFor, setReminderFor] = useState(null);
   const [loading, setLoading] = useState(SUPABASE_CONFIGURED);
   const [error, setError] = useState(null);
 
@@ -39,9 +46,10 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
     setLoading(true);
     setError(null);
     try {
-      const [collItems, inv] = await Promise.all([fetchAllCollectionsItems(), fetchAllInvoices()]);
+      const [collItems, inv, rem] = await Promise.all([fetchAllCollectionsItems(), fetchAllInvoices(), fetchLatestReminders().catch(() => ({}))]);
       setItems(collItems);
       setInvoices(inv);
+      setReminders(rem);
     }
     catch (err) { setError(err.message || "Failed to load collections."); }
     finally { setLoading(false); }
@@ -80,31 +88,35 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
       const labItems = byLab[labId] || [];
       const labInvoices = invByLab[labId] || [];
       if (!labItems.length && !labInvoices.length) return null;
-      const itemSummary = labCollectionsSummary(labItems, lab.creditDays);
-      const openInvoices = labInvoices.filter(isInvoiceOpen);
-      const invoiceOutstanding = openInvoices.reduce((s, iv) => s + invoiceBalance(iv), 0);
-      const invoiceOldestDays = openInvoices.reduce((max, iv) => Math.max(max, daysSince(iv.dueDate)), 0);
-      const outstanding = itemSummary.outstanding + invoiceOutstanding;
-      const openCount = itemSummary.openCount + openInvoices.length;
-      const daysOverdue = Math.max(itemSummary.daysOverdue, invoiceOldestDays);
-      const bucket = openCount ? agingBucket(daysOverdue) : "Current";
-      const lastPayment = [itemSummary.lastPayment, ...labInvoices.map(invoiceLastPayment)].filter(Boolean).sort((a, b) => new Date(b) - new Date(a))[0] || null;
-      return { lab, labId, items: labItems, outstanding, openCount, daysOverdue, bucket, lastPayment };
+      const due = labDueSummary(labItems, labInvoices, lab.creditDays);
+      const { outstanding, openCount, oldestDue, status, daysLate, dueThisWeek, lastPayment } = due;
+      // Latest Invoice = the newest invoice by invoice date, paid or not.
+      const latestInvoice = labInvoices.filter((iv) => iv.invoiceDate).sort((a, b) => (a.invoiceDate < b.invoiceDate ? 1 : -1))[0] || null;
+      const reminder = reminders[labId] || null;
+      const reminderDay = reminder ? toLocalISODate(new Date(reminder.at)) : null;
+      // Grey when the last reminder came before the oldest unpaid amount fell due — not chased since.
+      const reminderStale = !!(reminder && oldestDue && reminderDay < oldestDue);
+      const notRemindedLately = isLateStatus(status) && (!reminder || daysSince(reminderDay) >= REMIND_GAP_DAYS);
+      return { lab, labId, items: labItems, outstanding, openCount, oldestDue, status, daysLate, dueThisWeek, lastPayment, latestInvoice, reminder, reminderStale, notRemindedLately };
     })
     .filter(Boolean)
-    .sort((a, b) => b.daysOverdue - a.daysOverdue || b.outstanding - a.outstanding);
+    // Most overdue first, then due today, then upcoming by date; paid-up labs last.
+    .sort((a, b) => (a.oldestDue ? 0 : 1) - (b.oldestDue ? 0 : 1) || (b.daysLate ?? 0) - (a.daysLate ?? 0) || b.outstanding - a.outstanding);
 
   // Labs can be in different currencies — convert each to INR before adding into the totals.
   const totalOutstanding = labSummaries.reduce((s, l) => s + toINR(l.outstanding, l.lab.region), 0);
-  const overdueLabs = labSummaries.filter((l) => l.bucket === "Overdue" || l.bucket === "Critical").length;
-  const criticalLabs = labSummaries.filter((l) => l.bucket === "Critical").length;
+  const overdueLabs = labSummaries.filter((l) => isLateStatus(l.status)).length;
+  const criticalLabs = labSummaries.filter((l) => l.status === "Critical").length;
+  const dueWeekLabs = labSummaries.filter((l) => l.dueThisWeek).length;
 
   const labOptions = [];
   allRows.forEach((r) => { labOptions.push(r); r.children.forEach((c) => labOptions.push(c)); });
+  // A remembered pick from the old statuses (Current / Due Soon) no longer exists — read it as "All statuses".
+  const bucketFilter = ["", "open", "notReminded", ...COLLECTION_STATUSES].includes(fBucket) ? fBucket : "";
   // Tiles above stay whole-portfolio; the filters only narrow the table.
   const shownSummaries = labSummaries
     .filter((l) => !fLab || l.labId === fLab)
-    .filter((l) => !fBucket || (fBucket === "open" ? l.openCount > 0 : l.bucket === fBucket));
+    .filter((l) => !bucketFilter || (bucketFilter === "open" ? l.openCount > 0 : bucketFilter === "notReminded" ? l.notRemindedLately : l.status === bucketFilter));
 
   async function handleAddItem() {
     if (!addLabId || !addLabel.trim()) { setAddError(true); return; }
@@ -121,41 +133,38 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
     } catch (err) { showToast(`⚠ ${err.message}`); }
   }
 
-  async function handleLogReminder(summary) {
-    try {
-      await logCollectionsReminder(summary.labId, idByName[summary.lab?.csm], summary.lab?.name);
-      showToast(`Reminder logged for ${summary.lab.name}.`);
-    } catch (err) { showToast(`⚠ ${err.message}`); }
-  }
+  const nameById = {};
+  Object.entries(idByName || {}).forEach(([n, id]) => { nameById[id] = n; });
+  const fmtDueDate = (iso) => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "2-digit" });
+  const fmtDay = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
   return (
     <div>
       <h1 className="page-title">
         Collections
-        <InfoTip>Upload a lab's invoice on its own Collections tab — the invoice date, amount and type (Monthly / Quarterly / Half-yearly / Annual, or a one-off Pro-Rata) are read automatically and you confirm before saving. Invoices track what's billed and still owed here; they don't change any lab's MRR. Due date is the last day to pay (invoice date + that lab's Credit Days − 1); Days Overdue counts from the next day — e.g. invoice Oct 1 with 7 credit days is due Oct 7 and 1 day overdue on Oct 8.</InfoTip>
+        <InfoTip>Upload a lab's invoice on its own Collections tab — the invoice date, amount and type (Monthly / Quarterly / Half-yearly / Annual, or a one-off Pro-Rata) are read automatically and you confirm before saving. Invoices track what's billed and still owed here; they don't change any lab's MRR. Due date is the last day to pay (invoice date + that lab's Credit Days − 1), so it's overdue from the next day — e.g. invoice Oct 1 with 7 credit days is due Oct 7 and 1 day overdue on Oct 8. Each lab's status comes from its oldest unpaid invoice or item: Paid up (nothing outstanding), Upcoming (due date still ahead), Due today, Overdue (1–29 days past) or Critical (30+ days past). Log Reminder only records that you chased the lab — nothing is sent.</InfoTip>
       </h1>
       <p className="page-sub">Outstanding dues for labs assigned to <b>{scopeLabel}</b>.</p>
 
       <ScopeToggle isHead={isHead} scope={scope} setScope={setScope} csmFilter={csmFilter} setCsmFilter={setCsmFilter} csmNames={teamNames} labType={labType} setLabType={setLabType} aside={<FxRate />} />
 
-      <div className="summary-grid" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 18 }}>
+      <div className="summary-grid" style={{ gridTemplateColumns: "repeat(4,1fr)", marginBottom: 18 }}>
         <div className="stile"><div className="sval">{fmtAmount(totalOutstanding)}</div><div className="slabel">Total Outstanding</div></div>
-        <div className="stile"><div className="sval" style={{ color: overdueLabs > 0 ? "var(--warn)" : "var(--text)" }}>{overdueLabs}</div><div className="slabel">Overdue Labs</div></div>
-        <div className="stile"><div className="sval" style={{ color: criticalLabs > 0 ? "var(--bad)" : "var(--text)" }}>{criticalLabs}</div><div className="slabel">Critical</div></div>
+        <div className="stile"><div className="sval" style={{ color: overdueLabs > 0 ? "var(--coll-overdue)" : "var(--text)" }}>{overdueLabs}</div><div className="slabel">Overdue Labs</div></div>
+        <div className="stile"><div className="sval" style={{ color: criticalLabs > 0 ? "var(--bad)" : "var(--text)" }}>{criticalLabs}</div><div className="slabel">Critical ({CRITICAL_DAYS}+ days overdue)</div></div>
+        <div className="stile" title="Labs with an unpaid invoice or item falling due today or in the next 6 days"><div className="sval" style={{ color: dueWeekLabs > 0 ? "var(--accent)" : "var(--text)" }}>{dueWeekLabs}</div><div className="slabel">Due This Week</div></div>
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
         <div className="filters" style={{ marginBottom: 0 }}>
           <SearchSelect value={fLab} onChange={setFLab} options={labSelectOptions(labOptions.filter((l) => flatIds.has(l.id)))} emptyLabel="All labs" placeholder="All labs" />
-          <select value={fBucket} onChange={(e) => setFBucket(e.target.value)}>
+          <select value={bucketFilter} onChange={(e) => setFBucket(e.target.value)}>
             <option value="">All statuses</option>
             <option value="open">Anything outstanding</option>
-            <option value="Current">Current</option>
-            <option value="Due Soon">Due Soon</option>
-            <option value="Overdue">Overdue</option>
-            <option value="Critical">Critical</option>
+            {COLLECTION_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
+            <option value="notReminded">Past due, not reminded in {REMIND_GAP_DAYS}+ days</option>
           </select>
-          <ClearFilters active={!!((fLab || fBucket))} onClear={() => { setFLab(""); setFBucket(""); }} />
+          <ClearFilters active={!!((fLab || bucketFilter))} onClear={() => { setFLab(""); setFBucket(""); }} />
         </div>
         <button className="btn btn-ghost" style={{ fontSize: 11.5, padding: "6px 12px" }} onClick={() => setAddOpen(true)}>+ Add Item</button>
       </div>
@@ -164,20 +173,36 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
         <div className="table-card" style={{ padding: 40, textAlign: "center", color: "var(--text-faint)" }}>{labSummaries.length ? "No labs match these filters." : `No collections items for ${scopeLabel} yet.`}</div>
       ) : (
         <div className="table-card"><Paginated items={shownSummaries}>{(pageRows) => (<div className="table-scroll"><table className="child-mini">
-          <thead><tr><th>Lab</th><th>Outstanding</th><th>Days Overdue</th><th>Status</th><th>Last Payment</th><th></th></tr></thead>
+          <thead><tr><th>Lab</th><th>Outstanding</th><th>Latest Invoice</th><th>Next Due Date</th><th>Status</th><th>Due</th><th>Last Payment</th><th>Last Reminder</th><th></th></tr></thead>
           <tbody>{pageRows.map((s) => (
             <tr key={s.labId}>
               <td className="lab-name clickable" onClick={() => onOpenLab(s.labId)}>{s.lab.name}</td>
               <td className="mrr-cell">{fmtMoney(s.outstanding, s.lab.region)}</td>
-              <td>{s.openCount ? `${s.daysOverdue}d` : "—"}</td>
-              <td><span className="status-chip" style={{ background: "transparent", border: `1px solid ${AGING_COLORS[s.bucket]}`, color: AGING_COLORS[s.bucket], cursor: "default" }}>{s.bucket}</span></td>
+              <td style={{ fontSize: 11.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}
+                title={s.latestInvoice ? `${s.latestInvoice.invoiceNumber || "Invoice"} · ${fmtMoney(s.latestInvoice.total, s.lab.region)}${s.latestInvoice.dueDate ? ` · due ${fmtDueDate(s.latestInvoice.dueDate)}` : ""}` : "No invoice uploaded yet"}>
+                {s.latestInvoice ? fmtDueDate(s.latestInvoice.invoiceDate) : "—"}
+              </td>
+              <td style={{ whiteSpace: "nowrap", fontSize: 11.5, color: "var(--text-dim)" }} title="Due date of the oldest unpaid invoice or item">{s.oldestDue ? fmtDueDate(s.oldestDue) : "—"}</td>
+              <td><span className="status-chip" style={{ background: "transparent", border: `1px solid ${AGING_COLORS[s.status]}`, color: AGING_COLORS[s.status], cursor: "default", whiteSpace: "nowrap" }}>{s.status}</span></td>
+              <td style={{ whiteSpace: "nowrap", color: AGING_COLORS[s.status], fontWeight: isLateStatus(s.status) || s.status === "Due today" ? 700 : 400 }}>{dueText(s.status, s.oldestDue)}</td>
               <td style={{ fontSize: 11.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
                 {s.lastPayment ? new Date(s.lastPayment).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "—"}
               </td>
-              <td><span className="mark-purchased" onClick={() => handleLogReminder(s)}>Log Reminder</span></td>
+              <td style={{ fontSize: 11.5, whiteSpace: "nowrap", color: s.reminderStale ? "var(--text-faint)" : "var(--text-dim)" }}
+                title={s.reminder ? `${s.reminder.meta}${nameById[s.reminder.csmId] ? `\nLogged by ${nameById[s.reminder.csmId]}` : ""}${s.reminderStale ? "\nSent before the oldest unpaid amount fell due — not chased since" : ""}` : "No reminder logged yet"}>
+                {s.reminder ? `${fmtDay(s.reminder.at)}${s.reminder.channel ? ` · ${s.reminder.channel}` : ""}` : "—"}
+              </td>
+              <td><button className="btn btn-ghost" style={{ fontSize: 11, padding: "4px 10px", whiteSpace: "nowrap" }} onClick={() => setReminderFor(s)}>Log Reminder</button></td>
             </tr>
           ))}</tbody>
         </table></div>)}</Paginated></div>
+      )}
+
+      {reminderFor && (
+        <ReminderModal key={reminderFor.labId} open lab={reminderFor.lab} outstanding={reminderFor.outstanding} status={reminderFor.status}
+          viewer={viewer} idByName={idByName} showToast={showToast}
+          onClose={() => setReminderFor(null)}
+          onSaved={() => { setReminderFor(null); fetchLatestReminders().then(setReminders).catch(() => {}); }} />
       )}
 
       <Modal
