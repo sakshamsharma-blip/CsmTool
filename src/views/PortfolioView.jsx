@@ -19,7 +19,7 @@ import TasksPanel from "../components/TasksPanel";
 import PitchStageModal from "../components/PitchStageModal";
 import InfoTip from "../components/InfoTip";
 
-const SEG_LABELS = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard", E: "Essential" };
+const SEG_LABELS = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard" };
 
 
 export default function PortfolioView({ labs: allLabs, modules, plans, viewer, idByName, onOpenLab, onPatchLab, showToast }) {

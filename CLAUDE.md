@@ -307,7 +307,7 @@ with the same context and follows the same rules. Read it fully before making ch
   No Consolidated / Per-Branch label in the list (it lives on the lab's Child Labs tab). Tiles include Needs Attention and At Risk
   (Lab Health) counts; filters include Lab Type and Lab Health.
 - **Segments** (Oct 30 2026, `SEG_BANDS` in `lib/format.js`, by MRR in INR): A Enterprise ₹1,00,000+ · B Premium ₹50,000+ · C Advance
-  ₹25,000+ · D Standard ₹10,000–₹24,999 · E Essential ₹0–₹9,999 (bands changed Dec 14 2026). Computed, not stored.
+  ₹25,000+ · D Standard ₹0–₹24,999 (four bands since Dec 14 2026; E Essential removed). Computed, not stored.
 - **Lab Type** (`labs.lab_type`, 0042; `LAB_TYPES` in `lib/labs.js`): Pathology / Radiology / Pathology + Radiology, NULL = not set
   (all existing labs). Required when adding a Parent lab, optional for a Child (carried over from its parent); editable in Lab Details.
   It is NOT `labs.type` (Parent / Child, shown as "Hierarchy" in Lab Details). The Lab Type filter is in `ScopeToggle`

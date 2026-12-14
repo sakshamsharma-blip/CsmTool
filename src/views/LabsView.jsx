@@ -16,7 +16,7 @@ import FxRate from "../components/FxRate";
 import SearchSelect from "../components/SearchSelect";
 import ClearFilters from "../components/ClearFilters";
 
-const SEG_NAME = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard", E: "Essential" };
+const SEG_NAME = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard" };
 // [header, value getter]. "Lab ID" is the editable user-facing lab_code (not the internal id), the parent is
 // shown by its Lab ID too, and MRR is each lab's own figure in its own currency.
 const CSV_COLUMNS = [
@@ -277,7 +277,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
           </select>
         )}
         <select value={filters.segment} onChange={(e) => setFilters((f) => ({ ...f, segment: e.target.value }))}>
-          <option value="">All Segments</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option>
+          <option value="">All Segments</option><option>A</option><option>B</option><option>C</option><option>D</option>
         </select>
         <select value={filters.labType || ""} onChange={(e) => setFilters((f) => ({ ...f, labType: e.target.value }))} title="Lab Type">
           <option value="">All Lab Types</option>

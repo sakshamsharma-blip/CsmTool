@@ -284,8 +284,8 @@ test("Total Labs: new segment guide, Lab Type + Lab Health filters and the Lab H
   await expect(guide).toContainText("₹1,00,000+ MRR");
   await expect(guide).toContainText("₹50,000+ MRR");
   await expect(guide).toContainText("₹25,000+ MRR");
-  await expect(guide).toContainText("₹10,000+ MRR");
-  await expect(guide).toContainText("₹0–₹9,999 MRR");
+  await expect(guide).toContainText("₹0–₹24,999 MRR");
+  await expect(guide).not.toContainText("Essential");
   await expect(page.locator(".tile", { hasText: "Needs Attention (Lab Health)" })).toBeVisible();
   await expect(page.locator(".tile", { hasText: "At Risk (Lab Health)" })).toBeVisible();
   await expect(page.locator("th", { hasText: "Lab Health (Sentiment)" })).toBeVisible();

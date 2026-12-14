@@ -9,7 +9,7 @@ import { HINTS } from "../lib/hints";
 
 const COUNTRY_NAMES = getCountryNames();
 
-const SEG_LABELS = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard", E: "Essential" };
+const SEG_LABELS = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard" };
 
 export default function AddLabDrawer({ open, onClose, onSave, labs, csmNames, plans, presetParent }) {
   const [hierarchy, setHierarchy] = useState("parent");
@@ -332,8 +332,7 @@ export default function AddLabDrawer({ open, onClose, onSave, labs, csmNames, pl
                 <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segA)" }}>A</span> ≥ ₹1,00,000</span><span>Enterprise</span></div>
                 <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segB)" }}>B</span> ₹50K–99,999</span><span>Premium</span></div>
                 <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segC)" }}>C</span> ₹25K–49,999</span><span>Advance</span></div>
-                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segD)" }}>D</span> ₹10K–24,999</span><span>Standard</span></div>
-                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segE)" }}>E</span> ₹0–9,999</span><span>Essential</span></div>
+                <div className="seg-row"><span><span className="seg-badge" style={{ background: "var(--segD)" }}>D</span> ₹0–24,999</span><span>Standard</span></div>
               </div>
             </div>
 

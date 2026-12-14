@@ -177,7 +177,7 @@ export const HOW_IT_WORKS = {
     title: "Segments",
     summary: "A letter band from a lab's MRR in INR, computed and not stored.",
     explanation: [
-      "A Enterprise ₹1,00,000+ · B Premium ₹50,000+ · C Advance ₹25,000+ · D Standard ₹10,000–₹24,999 · E Essential ₹0–₹9,999 (bands changed Dec 14 2026).",
+      "A Enterprise ₹1,00,000+ · B Premium ₹50,000+ · C Advance ₹25,000+ · D Standard ₹0–₹24,999 (four bands since Dec 14 2026; there is no E).",
     ],
     example: "A ROW lab's USD MRR is converted to INR first, then banded.",
     whereInApp: "Total Labs.",

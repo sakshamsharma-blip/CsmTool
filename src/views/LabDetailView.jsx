@@ -40,7 +40,7 @@ import { HINTS } from "../lib/hints";
 import ClearFilters from "../components/ClearFilters";
 import ReminderModal from "../components/ReminderModal";
 
-const SEG_NAME = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard", E: "Essential" };
+const SEG_NAME = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard" };
 const LAB_STATUSES = ["Active", "Inactive", "At Risk"]; // Churned/Contraction go through the Churn modal instead
 
 // Same field vocab Log Check-in / Log Visit use — kept here too since the Visit Detail view
