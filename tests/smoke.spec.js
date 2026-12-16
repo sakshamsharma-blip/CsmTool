@@ -644,6 +644,12 @@ test("Lab-wise MRR: enter a month in INR or USD, see it converted, compared and 
   await expect(modal.locator(".lwm-history li")).toHaveCount(1);
   await modal.getByRole("button", { name: "Cancel" }).click();
 
+  // Next year's months can be filled in too (payments received in advance).
+  await page.getByLabel("Year", { exact: true }).selectOption(String(new Date().getFullYear() + 1));
+  await editMonth(0, "USD", 1000);
+  await expect(row.locator(".lwm-cell").nth(0)).toContainText("$1,000");
+  await page.getByLabel("Year", { exact: true }).selectOption(String(new Date().getFullYear()));
+
   // Quarterly view is read-only, with period-end and average.
   await page.locator(".lwm-seg button", { hasText: "Quarterly" }).click();
   await expect(page.locator(".lwm-table .lwm-pencil")).toHaveCount(0);

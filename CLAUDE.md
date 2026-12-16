@@ -126,7 +126,9 @@ with the same context and follows the same rules. Read it fully before making ch
   - Edit: a Lead / Manager / Admin edits every client, a CSM only their own (RLS, same shape as 0056). Optimistic locking: each update must
     set `version` = old + 1 (DB trigger; `saveMonthlyMrr` sends `.eq("version")`), else `MrrConflictError` → "Reload this month". Who / when
     are set by the trigger. Every insert / update / delete writes `lab_monthly_mrr_audit` (trigger only; read-only to people, RLS-scoped);
-    optional reason via `change_reason`. Months after the current one can't be edited.
+    optional reason via `change_reason`. **Future months are editable too** (decision Dec 16 2026: 6-month / yearly payments received in
+    advance are entered as they come in); the cards still compare the latest STARTED period, and a future period in the Quarterly / Half /
+    Yearly view shows only what was entered in advance.
   - Rules: missing month = missing (never 0, never "no change"); % N/A when the base is 0 or missing; period-end = the last started month
     of the period, average = months with a figure (labelled "n/3 mo" when partial); totals summed in INR, USD totals add each month's stored
     USD (never INR + USD). Calendar (Jan–Dec) or Financial (Apr–Mar) year; comparison Monthly (editable cells) / Quarterly / Half Year /

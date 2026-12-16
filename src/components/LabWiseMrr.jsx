@@ -94,9 +94,10 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
     : gran === "Monthly" ? monthLabel(base.months[0], true) : `previous ${gran === "Quarterly" ? "quarter" : "half"} (${monthLabel(base.months[0], true)}–${monthLabel(base.months[base.months.length - 1], true)})`;
 
   const rec = (labId, m) => records?.get(`${labId}|${m}`) || null;
-  const statsOf = (labId, ms) => {
-    const inr = periodStats((m) => rec(labId, m)?.inr ?? null, ms, today);
-    const usd = periodStats((m) => rec(labId, m)?.usd ?? null, ms, today);
+  // `asOf` = the last month counted; a period not started yet is read to its end (figures entered in advance).
+  const statsOf = (labId, ms, asOf = today) => {
+    const inr = periodStats((m) => rec(labId, m)?.inr ?? null, ms, asOf);
+    const usd = periodStats((m) => rec(labId, m)?.usd ?? null, ms, asOf);
     return { ...inr, endUsd: usd.end, avgUsd: usd.avg };
   };
 
@@ -237,7 +238,7 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
               {COMPARE_GRANS.map((g) => <button key={g} className={gran === g ? "on" : ""} onClick={() => setGran(g)}>{g === "Half-Yearly" ? "Half Year" : g}</button>)}
             </span>
             <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
-              {gran === "Monthly" ? "Click ✎ on a month to enter or change its MRR." : "Each period: period-end MRR, then the average of the months with a figure. Read-only — edit months in Monthly."}
+              {gran === "Monthly" ? "Click ✎ on a month to enter or change its MRR — future months too, for payments received in advance." : "Each period: period-end MRR, then the average of the months with a figure. Read-only — edit months in Monthly."}
             </span>
           </div>
 
@@ -266,7 +267,9 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
                       {periods.map((p) => gran === "Monthly"
                         ? <MonthCell key={p.key} r={rec(r.lab.id, p.months[0])} future={p.months[0] > today} canEdit={r.canEdit} isRef={p.key === ref.key}
                             onEdit={() => setEditing({ lab: r.lab, month: p.months[0] })} />
-                        : <PeriodCell key={p.key} st={statsOf(r.lab.id, p.months)} prev={statsOf(r.lab.id, previousOf(p).months)} future={p.months[0] > today} isRef={p.key === ref.key} />)}
+                        : p.months[0] > today
+                          ? <PeriodCell key={p.key} st={statsOf(r.lab.id, p.months, p.months[p.months.length - 1])} prev={statsOf(r.lab.id, previousOf(p).months, p.months[0])} future isRef={p.key === ref.key} />
+                          : <PeriodCell key={p.key} st={statsOf(r.lab.id, p.months)} prev={statsOf(r.lab.id, previousOf(p).months)} isRef={p.key === ref.key} />)}
                       <td className="num lwm-cell"><div>{r.cur.end == null ? <span className="lwm-missing">No data</span> : fmtUSD(r.cur.endUsd)}</div>{r.cur.end != null && <div className="lwm-inr">{fmtINR(r.cur.end)}</div>}</td>
                       <td><Trend change={r.change} usdDiff={r.usdDiff} /></td>
                     </tr>
@@ -289,7 +292,7 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
       )}
 
       {editing && (
-        <MrrEditModal lab={editing.lab} month={editing.month} record={rec(editing.lab.id, editing.month)} viewer={viewer} nameById={nameById}
+        <MrrEditModal lab={editing.lab} month={editing.month} advance={editing.month > today} record={rec(editing.lab.id, editing.month)} viewer={viewer} nameById={nameById}
           onClose={() => setEditing(null)} onSaved={onSaved}
           onReload={async () => { const m = await fetchMonthlyMrr(fromMonth, toMonth); setRecords(m); return m.get(`${editing.lab.id}|${editing.month}`) || null; }} />
       )}
@@ -309,21 +312,22 @@ function MrrCard({ label, value, sub, tone }) {
 }
 
 function MonthCell({ r, future, canEdit, isRef, onEdit }) {
-  const title = r ? `${pair(r.inr, r.usd)} · typed in ${r.inputCurrency} · $1 = ₹${r.fxRate} (${r.fxSource})${r.status === "seeded" ? " · filled from MRR history" : ""}` : future ? "Month not reached yet" : "No figure for this month";
+  const title = r ? `${pair(r.inr, r.usd)} · typed in ${r.inputCurrency} · $1 = ₹${r.fxRate} (${r.fxSource})${r.status === "seeded" ? " · filled from MRR history" : ""}` : future ? "Month not reached yet — a payment received in advance can be entered" : "No figure for this month";
   return (
     <td className={`num lwm-cell${isRef ? " lwm-ref" : ""}${future ? " lwm-future" : ""}`} title={title}>
       <div className="lwm-cellbox">
         <div>
           {r ? <><div>{fmtUSD(r.usd)}</div><div className="lwm-inr">{fmtINR(r.inr)}</div></> : <span className="lwm-missing">—</span>}
         </div>
-        {canEdit && !future && <button type="button" className="lwm-pencil" onClick={onEdit} aria-label="Edit MRR">✎</button>}
+        {canEdit && <button type="button" className="lwm-pencil" onClick={onEdit} aria-label="Edit MRR">✎</button>}
       </div>
     </td>
   );
 }
 
 function PeriodCell({ st, prev, future, isRef }) {
-  if (future || st.monthsElapsed === 0) return <td className={`num lwm-cell lwm-future${isRef ? " lwm-ref" : ""}`}><span className="lwm-missing">—</span></td>;
+  // A period not started yet shows only what was entered in advance (no "No data" for it).
+  if (st.monthsElapsed === 0 || (future && st.monthsWithData === 0)) return <td className={`num lwm-cell lwm-future${isRef ? " lwm-ref" : ""}`}><span className="lwm-missing">—</span></td>;
   const ch = compareValues(st.end, prev.end);
   const partial = st.monthsWithData < st.monthsInPeriod;
   return (
@@ -411,7 +415,7 @@ function MrrTrendChart({ points, bind }) {
   );
 }
 
-function MrrEditModal({ lab, month, record: initial, viewer, nameById, onClose, onSaved, onReload }) {
+function MrrEditModal({ lab, month, advance, record: initial, viewer, nameById, onClose, onSaved, onReload }) {
   const [record, setRecord] = useState(initial);
   const [fx] = useState(() => getUsdInrInfo()); // the rate shown is the rate saved
   const [currency, setCurrency] = useState(initial?.inputCurrency || (lab.region === "ROW" ? "USD" : "INR"));
@@ -470,6 +474,7 @@ function MrrEditModal({ lab, month, record: initial, viewer, nameById, onClose, 
             ? <>Now <b>{pair(record.inr, record.usd)}</b> · typed in {record.inputCurrency} at $1 = ₹{record.fxRate} ({record.fxSource}) · version {record.version}
                 {record.status === "seeded" ? " · filled from MRR history" : record.updatedAt ? ` · last saved by ${who(record.updatedBy)} on ${new Date(record.updatedAt).toLocaleDateString()}` : ""}</>
             : <>No figure for this month yet.</>}
+          {advance && <div style={{ marginTop: 4 }}>This month hasn't started — enter what was received in advance (e.g. a 6-month or yearly payment).</div>}
         </div>
         <label className="lwm-label">Enter the amount in</label>
         <div className="rm-chips" role="group" aria-label="Currency">
