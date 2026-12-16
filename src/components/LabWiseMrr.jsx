@@ -229,7 +229,7 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
               sub={net.comparable ? `${pctText(net.netPct)} on a ${fmtCompactINR(net.baseSum)} base · ${net.comparable} lab${net.comparable === 1 ? "" : "s"}${churnedInView ? " incl. churned" : ""}` : "No lab has both figures"} />
           </div>
 
-          <Card title={`Monthly MRR Trend – ${yearLabel(year, mode)}`} info="Total = the sum of every client in view with a figure that month (INR, USD beside). Team Average = that total ÷ the clients with a figure (right-hand axis). Previous Year = the same months a year earlier. A month with no figures is left as a gap, not 0.">
+          <Card title={`Monthly MRR Trend – ${yearLabel(year, mode)}`} info="Total = the sum of every client in view with a figure that month (INR, USD beside). Average per client = that total ÷ the clients with a figure (right-hand axis). Previous Year = the same months a year earlier. A month with no figures is left as a gap, not 0.">
             <MrrTrendChart points={chartPoints} bind={bind} />
           </Card>
 
@@ -353,7 +353,7 @@ function Trend({ change, usdDiff }) {
   );
 }
 
-// Total (blue) and Previous Year (grey dashed) on the left axis, Team Average (green) on the right axis. Gaps stay gaps.
+// Total (blue) and Previous Year (grey dashed) on the left axis, Average per client (green) on the right axis. Gaps stay gaps.
 function MrrTrendChart({ points, bind }) {
   const W = 760, H = 230, L = 58, R = 58, T = 16, B = 26;
   const hasAny = points.some((p) => p.cur || p.ly);
@@ -364,11 +364,11 @@ function MrrTrendChart({ points, bind }) {
   const x = (i) => L + (i * (W - L - R)) / 11;
   const yL = (v) => T + (1 - v / leftMax) * (H - T - B);
   const yR = (v) => T + (1 - v / rightMax) * (H - T - B);
-  // Drawn back to front: Previous Year, Team Average, then Total on top (when every client has a figure each month, the
+  // Drawn back to front: Previous Year, Average per client, then Total on top (when every client has a figure each month, the
   // average follows the same shape as the total on its own axis, so Total must stay visible over it).
   const series = [
     { name: "Previous Year", color: "var(--text-faint)", vals: points.map((p) => p.ly?.inr ?? null), y: yL, dash: "6 5" },
-    { name: "Team Average (right axis)", color: "var(--ok)", vals: avgs, y: yR },
+    { name: "Average per client (right axis)", color: "var(--ok)", vals: avgs, y: yR },
     { name: "Total MRR", color: "var(--accent)", vals: points.map((p) => p.cur?.inr ?? null), y: yL, width: 2.5 },
   ];
   const legend = [series[2], series[1], series[0]];
@@ -406,7 +406,7 @@ function MrrTrendChart({ points, bind }) {
             {...bind(<TipCard title={monthLabel(p.m, true)} rows={[
               ["Total MRR", p.cur ? pair(p.cur.inr, p.cur.usd) : "No data"],
               ["Clients with a figure", p.cur ? p.cur.n : 0],
-              ["Team average", p.cur ? pair(p.cur.inr / p.cur.n, p.cur.usd / p.cur.n) : "No data"],
+              ["Average per client", p.cur ? pair(p.cur.inr / p.cur.n, p.cur.usd / p.cur.n) : "No data"],
               ["Previous year", p.ly ? pair(p.ly.inr, p.ly.usd) : "No data"],
             ]} />)} />
         ))}

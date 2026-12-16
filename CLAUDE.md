@@ -134,7 +134,7 @@ with the same context and follows the same rules. Read it fully before making ch
     USD (never INR + USD). Calendar (Jan–Dec) or Financial (Apr–Mar) year; comparison Monthly (editable cells) / Quarterly / Half Year /
     Yearly (read-only, end + avg + change). Cards (Total Labs, Increased, Decreased, No Change, Net MRR Change) compare the latest started
     period with the previous one (MoM / QoQ / HoH) or the same period last year (YoY) and show the denominator; churned clients are listed
-    and in the money but not in the lab counts. Chart: Total (blue), Team Average (green, right axis), Previous Year (grey dashed), gaps
+    and in the money but not in the lab counts. Chart: Total (blue), Average per client (green, right axis), Previous Year (grey dashed), gaps
     kept. Excel export (`exceljs`, loaded only on export): Summary, Monthly MRR, Quarterly, Half-Yearly, Yearly, Audit History (what RLS
     lets the person see). Session keys `reports.mrr*`. Demo mode keeps saves in memory (starts empty).
 - **Lab identity, split on purpose**: `labs.id` is the internal primary key, set once at creation,
