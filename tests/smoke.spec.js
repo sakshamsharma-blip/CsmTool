@@ -609,10 +609,12 @@ test("Lab-wise MRR: enter a month in INR or USD, see it converted, compared and 
     await expect(page.locator(".lwm-tiles .slabel", { hasText: t })).toBeVisible();
   }
   await expect(page.getByText(/Monthly MRR Trend/)).toBeVisible();
-  await expect(page.getByText(/Showing 1–\d+ of \d+ labs/)).toBeVisible();
+  await expect(page.locator(".lwm .act-pagination")).toContainText(/\d+ labs?/);
+  await expect(page.locator(".lwm .act-pagination button")).toHaveCount(0); // one list, no pages
   // Nothing entered yet: no comparison, no % (missing is not "no change").
   await expect(page.locator(".lwm-tiles .stile", { hasText: "No Change" }).locator(".sval")).toHaveText("0");
-  await page.getByPlaceholder("Search Lab ID or name…").fill("iGenetic");
+  await page.getByLabel("Search the table").fill("iGenetic"); // the search by the table; same as the one in the filter row
+  await expect(page.getByPlaceholder("Search Lab ID or name…")).toHaveValue("iGenetic");
   const row = page.locator(".lwm-table tbody tr", { hasText: "iGenetic" }).first();
   await expect(row.getByText("No data").first()).toBeVisible();
 

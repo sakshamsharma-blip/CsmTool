@@ -9,8 +9,11 @@ import SearchSelect from "./SearchSelect";
 import ClearFilters from "./ClearFilters";
 import Paginated from "./Pager";
 import InfoTip from "./InfoTip";
-import { fmtMoney, toINR } from "../lib/format";
-import { fmtCompactMoney, fmtCompactUSDFromINR, downloadCsv } from "../lib/analyticsFormat";
+import { fmtMoney, fmtAmount, fmtUSD, toINR, toUSD } from "../lib/format";
+import { fmtCompactUSDFromINR, downloadCsv } from "../lib/analyticsFormat";
+// Full amounts everywhere in the report — "$1,400 (₹1,30,000)", not "$1.4K" (decision Dec 16 2026). Only chart axes, and the
+// labels on top of bars in the 24-month chart, stay short so they don't overlap; hovering a bar shows the full amount.
+const fullUSD = (inr) => fmtUSD(toUSD(inr || 0, "Domestic"));
 import { labSelectOptions } from "../lib/selectOptions";
 import { todayISO } from "../lib/dates";
 import { fetchAllMrrSnapshots } from "../lib/labs";
@@ -72,7 +75,7 @@ function LossBars({ items, stacked, bind }) {
   return (
     <div>
       <div className="modseg-legend"><span><i style={{ background: C_CHURN }} />Churn MRR</span><span><i style={{ background: C_CONTRACTION }} />Contraction MRR</span></div>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={items.map((it) => `${it.label}: churn ${fmtCompactUSDFromINR(it.churn)}, contraction ${fmtCompactUSDFromINR(it.contraction)}`).join("; ")}>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={items.map((it) => `${it.label}: churn ${fullUSD(it.churn)}, contraction ${fullUSD(it.contraction)}`).join("; ")}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeWidth="1" />
@@ -96,7 +99,7 @@ function LossBars({ items, stacked, bind }) {
                   <rect x={cx + 1} y={y(it.contraction)} width={bw} height={Math.max(0, H - B - y(it.contraction))} fill={C_CONTRACTION} rx="2" />
                 </>
               )}
-              {total > 0 && <text x={cx} y={y(stacked ? total : Math.max(it.churn, it.contraction)) - 6} textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--text)">{fmtCompactUSDFromINR(total)}</text>}
+              {total > 0 && <text x={cx} y={y(stacked ? total : Math.max(it.churn, it.contraction)) - 6} textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--text)">{items.length <= 12 ? fullUSD(total) : fmtCompactUSDFromINR(total)}</text>}
               <text x={cx} y={H - 8} textAnchor="middle" fontSize="10.5" fill="var(--text-dim)">{it.label}</text>
             </g>
           );
@@ -225,13 +228,13 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
     const evs = counted.filter((e) => inWin(e, windowOf(y, "")));
     const t = churnTotals(evs, labsById);
     return { key: y, label: String(y), churn: t.churnedMrr, contraction: t.contractionMrr, onClick: () => openLabwise({ year: y, quarter: "" }),
-      tip: <TipCard title={String(y)} rows={[["Churn MRR", fmtCompactMoney(t.churnedMrr)], ["Contraction MRR", fmtCompactMoney(t.contractionMrr)], ["Total", fmtCompactMoney(t.totalMrr)], ["Churned labs", t.churnedLabs], ["Contraction labs", t.contractionLabs]]} /> };
+      tip: <TipCard title={String(y)} rows={[["Churn MRR", fmtAmount(t.churnedMrr)], ["Contraction MRR", fmtAmount(t.contractionMrr)], ["Total", fmtAmount(t.totalMrr)], ["Churned labs", t.churnedLabs], ["Contraction labs", t.contractionLabs]]} /> };
   });
   const quarterItems = QUARTERS.map((q) => {
     const evs = counted.filter((e) => inWin(e, windowOf(year, q)));
     const t = churnTotals(evs, labsById);
     return { key: q, label: q, churn: t.churnedMrr, contraction: t.contractionMrr, onClick: () => openLabwise({ quarter: q }),
-      tip: <TipCard title={`${q} ${year}`} rows={[["Churn MRR", fmtCompactMoney(t.churnedMrr)], ["Contraction MRR", fmtCompactMoney(t.contractionMrr)], ["Events", evs.length]]}
+      tip: <TipCard title={`${q} ${year}`} rows={[["Churn MRR", fmtAmount(t.churnedMrr)], ["Contraction MRR", fmtAmount(t.contractionMrr)], ["Events", evs.length]]}
         list={evs.slice(0, 6).map((e) => `${labsById[e.labId]?.name || e.labId} · ${churnTypeLabel(e.churnType)}`)} listTitle="Labs" more={evs.length - 6} /> };
   });
 
@@ -284,10 +287,10 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
           <div className="churn-tiles">
             <ChurnTile tone="bad" label="Churned Labs" value={cur.churnedLabs} sub={<>vs {prev.churnedLabs} in {compareYear}<Delta cur={cur.churnedLabs} prev={prev.churnedLabs} /></>} onClick={() => openLabwise({ type: "Churned", status: "confirmed" })} />
             <ChurnTile tone="warn" label="Contraction Labs" value={cur.contractionLabs} sub={<>vs {prev.contractionLabs} in {compareYear}<Delta cur={cur.contractionLabs} prev={prev.contractionLabs} /></>} onClick={() => openLabwise({ type: "Contraction", status: "confirmed" })} />
-            <ChurnTile tone="bad" label="Churned MRR" value={fmtCompactMoney(cur.churnedMrr)} sub={<>vs {fmtCompactUSDFromINR(prev.churnedMrr)}<Delta cur={cur.churnedMrr} prev={prev.churnedMrr} /></>} />
-            <ChurnTile tone="warn" label="Contraction MRR" value={fmtCompactMoney(cur.contractionMrr)} sub={<>vs {fmtCompactUSDFromINR(prev.contractionMrr)}<Delta cur={cur.contractionMrr} prev={prev.contractionMrr} /></>} />
-            <ChurnTile tone="info" label="Total MRR Impact" value={fmtCompactMoney(cur.totalMrr)} sub={<>ARR {fmtCompactUSDFromINR(cur.totalMrr * 12)} · vs {fmtCompactUSDFromINR(prev.totalMrr)}<Delta cur={cur.totalMrr} prev={prev.totalMrr} /></>} />
-            <ChurnTile tone="good" label="Recovered MRR" value={fmtCompactMoney(cur.recoveredMrr)} sub={`${cur.recoveredCount} recovered · vs ${fmtCompactUSDFromINR(prev.recoveredMrr)}`} />
+            <ChurnTile tone="bad" label="Churned MRR" value={fmtAmount(cur.churnedMrr)} sub={<>vs {fullUSD(prev.churnedMrr)}<Delta cur={cur.churnedMrr} prev={prev.churnedMrr} /></>} />
+            <ChurnTile tone="warn" label="Contraction MRR" value={fmtAmount(cur.contractionMrr)} sub={<>vs {fullUSD(prev.contractionMrr)}<Delta cur={cur.contractionMrr} prev={prev.contractionMrr} /></>} />
+            <ChurnTile tone="info" label="Total MRR Impact" value={fmtAmount(cur.totalMrr)} sub={<>ARR {fullUSD(cur.totalMrr * 12)} · vs {fullUSD(prev.totalMrr)}<Delta cur={cur.totalMrr} prev={prev.totalMrr} /></>} />
+            <ChurnTile tone="good" label="Recovered MRR" value={fmtAmount(cur.recoveredMrr)} sub={`${cur.recoveredCount} recovered · vs ${fullUSD(prev.recoveredMrr)}`} />
             <ChurnTile label="Churn Rate" value={rCur.churnRate == null ? "—" : `${rCur.churnRate.toFixed(1)}%`} sub={<>of {rCur.opening} labs at the start · {compareYear}: {rPrev.churnRate == null ? "—" : `${rPrev.churnRate.toFixed(1)}%`}</>} />
             <ChurnTile label="Contraction Rate" value={rCur.contractionRate == null ? "—" : `${rCur.contractionRate.toFixed(1)}%`} sub={<>of MRR at the start · {compareYear}: {rPrev.contractionRate == null ? "—" : `${rPrev.contractionRate.toFixed(1)}%`}</>} />
             <ChurnTile tone={pendingCount ? "warn" : ""} label="Pending Confirmation" value={pendingCount} sub={pendingCount ? (isLead ? "Churn requests to confirm or reject" : "Waiting for a CSM Lead") : "Nothing waiting"} onClick={pendingCount ? () => openLabwise({ status: "pending" }) : undefined} />
@@ -314,11 +317,11 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
 
           <Card title="Quick insights" style={{ marginTop: 14 }}>
             <ul className="churn-insights">
-              <li>Highest revenue loss: <b>{byCsm[0] ? `${byCsm[0].key} — ${fmtCompactMoney(byCsm[0].mrr)}` : "—"}</b></li>
+              <li>Highest revenue loss: <b>{byCsm[0] ? `${byCsm[0].key} — ${fmtAmount(byCsm[0].mrr)}` : "—"}</b></li>
               <li>Most common reason: <b>{[...byReason].sort((a, b) => b.events - a.events)[0]?.key || "—"}</b></li>
-              <li>Quarter with the highest loss: <b>{topQuarter && topQuarter.churn + topQuarter.contraction > 0 ? `${topQuarter.label} ${year} — ${fmtCompactMoney(topQuarter.churn + topQuarter.contraction)}` : "—"}</b></li>
-              <li>Biggest contraction category: <b>{byCategory[0] ? `${byCategory[0].key} — ${fmtCompactMoney(byCategory[0].mrr)}` : "—"}</b></li>
-              <li>Recovered accounts: <b>{cur.recoveredCount}</b>{cur.recoveredCount ? ` (${fmtCompactMoney(cur.recoveredMrr)})` : ""}</li>
+              <li>Quarter with the highest loss: <b>{topQuarter && topQuarter.churn + topQuarter.contraction > 0 ? `${topQuarter.label} ${year} — ${fmtAmount(topQuarter.churn + topQuarter.contraction)}` : "—"}</b></li>
+              <li>Biggest contraction category: <b>{byCategory[0] ? `${byCategory[0].key} — ${fmtAmount(byCategory[0].mrr)}` : "—"}</b></li>
+              <li>Recovered accounts: <b>{cur.recoveredCount}</b>{cur.recoveredCount ? ` (${fmtAmount(cur.recoveredMrr)})` : ""}</li>
             </ul>
           </Card>
 
@@ -383,10 +386,10 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
                   {rows.map((r) => (
                     <tr key={r.name} className="an-click" onClick={() => setPickedCsm(r.name === sel ? "" : r.name)} style={r.name === sel ? { background: "var(--accent-dim)" } : undefined}>
                       <td><b>{r.name}</b></td><td className="num">{r.t.churnedLabs}</td><td className="num">{r.t.contractionLabs}</td>
-                      <td className="num mrr-cell">{fmtCompactMoney(r.t.churnedMrr)}</td><td className="num mrr-cell">{fmtCompactMoney(r.t.contractionMrr)}</td>
-                      <td className="num mrr-cell"><b>{fmtCompactMoney(r.t.totalMrr)}</b></td>
-                      <td>{fmtCompactUSDFromINR(r.p.totalMrr)}<Delta cur={r.t.totalMrr} prev={r.p.totalMrr} /></td>
-                      <td className="num mrr-cell">{fmtCompactMoney(r.t.recoveredMrr)}</td><td className="num">{r.pending || "—"}</td>
+                      <td className="num mrr-cell">{fmtAmount(r.t.churnedMrr)}</td><td className="num mrr-cell">{fmtAmount(r.t.contractionMrr)}</td>
+                      <td className="num mrr-cell"><b>{fmtAmount(r.t.totalMrr)}</b></td>
+                      <td>{fullUSD(r.p.totalMrr)}<Delta cur={r.t.totalMrr} prev={r.p.totalMrr} /></td>
+                      <td className="num mrr-cell">{fmtAmount(r.t.recoveredMrr)}</td><td className="num">{r.pending || "—"}</td>
                     </tr>
                   ))}
                   {!rows.length && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)" }}>No churn or contraction for {scopeLabel}.</td></tr>}
@@ -402,7 +405,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
                       const mm = String(i + 1).padStart(2, "0");
                       const evs = selEvents.filter((e) => e.effectiveDate.startsWith(`${year}-${mm}`));
                       const t = churnTotals(evs, labsById);
-                      return { key: m, label: m, churn: t.churnedMrr, contraction: t.contractionMrr, tip: <TipCard title={`${m} ${year}`} rows={[["Churn", fmtCompactMoney(t.churnedMrr)], ["Contraction", fmtCompactMoney(t.contractionMrr)]]} /> };
+                      return { key: m, label: m, churn: t.churnedMrr, contraction: t.contractionMrr, tip: <TipCard title={`${m} ${year}`} rows={[["Churn", fmtAmount(t.churnedMrr)], ["Contraction", fmtAmount(t.contractionMrr)]]} /> };
                     })} />
                   </Card>
                   <Card title={`${sel} — by year`}>
@@ -429,7 +432,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
               <Card title={`Reasons — ${win.label}`} info="Share of confirmed entries by reason. Hover for the MRR and labs.">
                 <Donut centre={winCounted.length} centreLabel="entries" bind={bind}
                   slices={byReason.map((g, i) => ({ key: g.key, label: g.key, count: g.events, color: colors[i % colors.length],
-                    tip: <TipCard color={colors[i % colors.length]} title={g.key} rows={[["Entries", g.events], ["Labs", g.labs.size], ["MRR lost", fmtCompactMoney(g.mrr)]]} list={[...g.labs].slice(0, 6).map((id) => labsById[id]?.name || id)} listTitle="Labs" more={g.labs.size - 6} /> }))} />
+                    tip: <TipCard color={colors[i % colors.length]} title={g.key} rows={[["Entries", g.events], ["Labs", g.labs.size], ["MRR lost", fmtAmount(g.mrr)]]} list={[...g.labs].slice(0, 6).map((id) => labsById[id]?.name || id)} listTitle="Labs" more={g.labs.size - 6} /> }))} />
               </Card>
               <Card title="Contraction by category" info="What was reduced, for contractions in this period.">
                 <ReasonTable groups={byCategory} total={byCategory.reduce((s, g) => s + g.mrr, 0)} label="Category" bare />
@@ -447,7 +450,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
         const monthItems = months.map(([y, m]) => {
           const key = `${y}-${String(m + 1).padStart(2, "0")}`;
           const t = churnTotals(counted.filter((e) => e.effectiveDate.startsWith(key)), labsById);
-          return { key, label: m === 0 ? `${MONTHS[m]} ${String(y).slice(2)}` : MONTHS[m], churn: t.churnedMrr, contraction: t.contractionMrr, tip: <TipCard title={`${MONTHS[m]} ${y}`} rows={[["Churn MRR", fmtCompactMoney(t.churnedMrr)], ["Contraction MRR", fmtCompactMoney(t.contractionMrr)], ["Entries", t.churnEvents + t.contractionEvents]]} /> };
+          return { key, label: m === 0 ? `${MONTHS[m]} ${String(y).slice(2)}` : MONTHS[m], churn: t.churnedMrr, contraction: t.contractionMrr, tip: <TipCard title={`${MONTHS[m]} ${y}`} rows={[["Churn MRR", fmtAmount(t.churnedMrr)], ["Contraction MRR", fmtAmount(t.contractionMrr)], ["Entries", t.churnEvents + t.contractionEvents]]} /> };
         });
         const allYears = [...new Set(counted.map((e) => Number(e.effectiveDate.slice(0, 4))))].sort();
         const names = [...new Set(scoped.map(csmOf))].sort();
@@ -463,7 +466,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
                   <tbody>{QUARTERS.map((q) => {
                     const a = churnTotals(counted.filter((e) => inWin(e, windowOf(compareYear, q))), labsById);
                     const b = churnTotals(counted.filter((e) => inWin(e, windowOf(year, q))), labsById);
-                    return <tr key={q}><td>{q}</td><td className="num mrr-cell">{fmtCompactMoney(a.totalMrr)}</td><td className="num mrr-cell">{fmtCompactMoney(b.totalMrr)}</td><td><Delta cur={b.totalMrr} prev={a.totalMrr} /></td><td className="num">{b.churnedLabs} / {b.contractionLabs}</td></tr>;
+                    return <tr key={q}><td>{q}</td><td className="num mrr-cell">{fmtAmount(a.totalMrr)}</td><td className="num mrr-cell">{fmtAmount(b.totalMrr)}</td><td><Delta cur={b.totalMrr} prev={a.totalMrr} /></td><td className="num">{b.churnedLabs} / {b.contractionLabs}</td></tr>;
                   })}</tbody>
                 </table></div>
               </Card>
@@ -472,7 +475,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
                   <thead><tr><th>Year</th><th className="num">Churn MRR</th><th className="num">Contraction MRR</th><th className="num">Total</th><th className="num">Recovered</th><th className="num">Churned labs</th></tr></thead>
                   <tbody>{allYears.length ? allYears.map((y) => {
                     const t = churnTotals(counted.filter((e) => inWin(e, windowOf(y, ""))), labsById);
-                    return <tr key={y}><td>{y}</td><td className="num mrr-cell">{fmtCompactMoney(t.churnedMrr)}</td><td className="num mrr-cell">{fmtCompactMoney(t.contractionMrr)}</td><td className="num mrr-cell"><b>{fmtCompactMoney(t.totalMrr)}</b></td><td className="num mrr-cell">{fmtCompactMoney(t.recoveredMrr)}</td><td className="num">{t.churnedLabs}</td></tr>;
+                    return <tr key={y}><td>{y}</td><td className="num mrr-cell">{fmtAmount(t.churnedMrr)}</td><td className="num mrr-cell">{fmtAmount(t.contractionMrr)}</td><td className="num mrr-cell"><b>{fmtAmount(t.totalMrr)}</b></td><td className="num mrr-cell">{fmtAmount(t.recoveredMrr)}</td><td className="num">{t.churnedLabs}</td></tr>;
                   }) : <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-faint)" }}>Nothing recorded yet.</td></tr>}</tbody>
                 </table></div>
               </Card>
@@ -481,7 +484,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
               <div className="table-scroll"><table className="child-mini">
                 <thead><tr><th>CSM</th>{allYears.map((y) => <th key={y} className="num">{y}</th>)}</tr></thead>
                 <tbody>{names.map((n) => (
-                  <tr key={n}><td>{n}</td>{allYears.map((y) => <td key={y} className="num mrr-cell">{fmtCompactMoney(churnTotals(counted.filter((e) => csmOf(e) === n && inWin(e, windowOf(y, ""))), labsById).totalMrr)}</td>)}</tr>
+                  <tr key={n}><td>{n}</td>{allYears.map((y) => <td key={y} className="num mrr-cell">{fmtAmount(churnTotals(counted.filter((e) => csmOf(e) === n && inWin(e, windowOf(y, ""))), labsById).totalMrr)}</td>)}</tr>
                 ))}</tbody>
               </table></div>
             </Card>
@@ -560,7 +563,7 @@ function ReasonTable({ groups, total, onPick, label = "Reason", bare }) {
       <tbody>
         {groups.map((g) => (
           <tr key={g.key} className={onPick ? "an-click" : undefined} onClick={onPick ? () => onPick(g.key) : undefined}>
-            <td>{g.key}</td><td className="num">{g.events}</td><td className="num">{g.labs.size}</td><td className="num mrr-cell">{fmtCompactMoney(g.mrr)}</td>
+            <td>{g.key}</td><td className="num">{g.events}</td><td className="num">{g.labs.size}</td><td className="num mrr-cell">{fmtAmount(g.mrr)}</td>
             <td><span className="pct-bar"><span style={{ width: `${total ? (g.mrr / total) * 100 : 0}%` }} /></span><b>{total ? `${((g.mrr / total) * 100).toFixed(1)}%` : "—"}</b></td>
           </tr>
         ))}

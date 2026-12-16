@@ -6,7 +6,6 @@ import { Card } from "./Analytics";
 import { TipCard } from "./ChartTooltip";
 import { useChartTooltip } from "../lib/useChartTooltip";
 import { useSessionState } from "../lib/useSessionState";
-import { usePaged } from "../lib/usePaged";
 import { computeLabRollup, isChurnedLab } from "../lib/labRollup";
 import { fmtINR, fmtUSD } from "../lib/format";
 import { fmtCompactINR, fmtCompactUSD } from "../lib/analyticsFormat";
@@ -26,6 +25,11 @@ const pair = (inr, usd) => (inr == null ? "—" : `${fmtUSD(usd)} (${fmtINR(inr)
 const signed = (v, f) => (v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${f(Math.abs(v))}`);
 const pctText = (p) => (p == null ? "N/A" : `${p > 0 ? "+" : p < 0 ? "−" : ""}${(Math.abs(p) * 100).toFixed(1)}%`);
 const sharePct = (p) => (p == null ? "N/A" : `${(p * 100).toFixed(1)}%`);
+// A client's own change is measured in the currency it's billed in (decision Dec 16 2026): USD for ROW, INR for Domestic. Comparing
+// a ROW client in INR made the exchange rate look like a change ($4,000 → $4,000 read −0.3% when the saved rate moved 92.31 → 92.00).
+// Totals still add up in INR. `which` = the stats field pair to compare.
+const billedInUsd = (lab) => lab?.region === "ROW";
+const nativeChange = (lab, cur, base) => (billedInUsd(lab) ? compareValues(cur.endUsd, base.endUsd) : compareValues(cur.end, base.end));
 const BASIS_NAME = { Monthly: "MoM", Quarterly: "QoQ", "Half-Yearly": "HoH", Yearly: "YoY" };
 const ARROW = { up: "▲", down: "▼", same: "▬", missing: "·" };
 
@@ -103,7 +107,7 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
 
   const allRows = !records ? [] : scoped.map((lab) => {
       const cur = statsOf(lab.id, ref.months), prev = statsOf(lab.id, base.months);
-      const change = compareValues(cur.end, prev.end);
+      const change = nativeChange(lab, cur, prev); // in the client's billing currency
       return { lab, churned: isChurnedLab(lab), cur, prev, change, usdDiff: cur.endUsd != null && prev.endUsd != null ? cur.endUsd - prev.endUsd : null,
         canEdit: viewer.isHead || lab.csm === viewer.myName };
   });
@@ -123,16 +127,17 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
       case "code": return String(a.lab.labCode || "").localeCompare(String(b.lab.labCode || ""), undefined, { numeric: true }) * dir;
       case "name": return a.lab.name.localeCompare(b.lab.name) * dir;
       case "csm": return (a.lab.csm || "").localeCompare(b.lab.csm || "") * dir;
-      case "change": return nullLast(a.change.diff, b.change.diff);
+      case "change": return nullLast(a.change.pct ?? (a.change.state === "missing" ? null : 0), b.change.pct ?? (b.change.state === "missing" ? null : 0)); // % — the diffs are in different currencies
       default: return nullLast(a.cur.end, b.cur.end);
     }
   });
-  const paged = usePaged(sorted, 25);
   const filtersActive = !!(search || fRegion || fCountry || fState || fCity || fChange);
 
   // ---- cards: counts leave churned clients out; Net MRR Change covers every client in view ----
   const counted = rows.filter((r) => !r.churned);
-  const s = summarizeChanges(counted.map((r) => ({ cur: r.cur.end, base: r.prev.end })));
+  // Counts go by each client's own currency; Net MRR Change (below) is money, so it adds up in INR.
+  const native = (r, st) => (billedInUsd(r.lab) ? st.endUsd : st.end);
+  const s = summarizeChanges(counted.map((r) => ({ cur: native(r, r.cur), base: native(r, r.prev) })));
   const net = summarizeChanges(rows.map((r) => ({ cur: r.cur.end, base: r.prev.end })));
   const netUsd = rows.reduce((t, r) => t + (r.usdDiff ?? 0), 0);
   const churnedInView = rows.length - counted.length;
@@ -240,6 +245,11 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
             <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
               {gran === "Monthly" ? "Click ✎ on a month to enter or change its MRR — future months too, for payments received in advance." : "Each period: period-end MRR, then the average of the months with a figure. Read-only — edit months in Monthly."}
             </span>
+            {/* Same search as the filter row above, right by the table (Dec 16 2026). */}
+            <span className="lwm-tsearch">
+              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search this table — Lab ID or name" aria-label="Search the table" />
+              {search && <button type="button" onClick={() => setSearch("")} aria-label="Clear search">✕</button>}
+            </span>
           </div>
 
           <div className="table-card">
@@ -256,10 +266,10 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
                   </tr>
                 </thead>
                 <tbody>
-                  {paged.pageItems.length === 0 && (
+                  {sorted.length === 0 && (
                     <tr><td colSpan={periods.length + 5} className="lwm-empty">{scoped.length ? "No labs match these filters." : "No labs in this view."}</td></tr>
                   )}
-                  {paged.pageItems.map((r) => (
+                  {sorted.map((r) => (
                     <tr key={r.lab.id}>
                       <td className="fz lwm-c1">{r.lab.labCode || r.lab.id}</td>
                       <td className="fz lwm-c2"><span className="lab-name clickable" onClick={() => onOpenLab?.(r.lab.id)} title={r.lab.name}>{r.lab.name}</span>{r.churned && <span className="status-pill status-Churned lwm-pill">Churned</span>}</td>
@@ -268,24 +278,18 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
                         ? <MonthCell key={p.key} r={rec(r.lab.id, p.months[0])} future={p.months[0] > today} canEdit={r.canEdit} isRef={p.key === ref.key}
                             onEdit={() => setEditing({ lab: r.lab, month: p.months[0] })} />
                         : p.months[0] > today
-                          ? <PeriodCell key={p.key} st={statsOf(r.lab.id, p.months, p.months[p.months.length - 1])} prev={statsOf(r.lab.id, previousOf(p).months, p.months[0])} future isRef={p.key === ref.key} />
-                          : <PeriodCell key={p.key} st={statsOf(r.lab.id, p.months)} prev={statsOf(r.lab.id, previousOf(p).months)} isRef={p.key === ref.key} />)}
+                          ? <PeriodCell key={p.key} lab={r.lab} st={statsOf(r.lab.id, p.months, p.months[p.months.length - 1])} prev={statsOf(r.lab.id, previousOf(p).months, p.months[0])} future isRef={p.key === ref.key} />
+                          : <PeriodCell key={p.key} lab={r.lab} st={statsOf(r.lab.id, p.months)} prev={statsOf(r.lab.id, previousOf(p).months)} isRef={p.key === ref.key} />)}
                       <td className="num lwm-cell"><div>{r.cur.end == null ? <span className="lwm-missing">No data</span> : fmtUSD(r.cur.endUsd)}</div>{r.cur.end != null && <div className="lwm-inr">{fmtINR(r.cur.end)}</div>}</td>
-                      <td><Trend change={r.change} usdDiff={r.usdDiff} /></td>
+                      <td><Trend change={r.change} usd={billedInUsd(r.lab)} /></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
             <div className="act-pagination">
-              <span>{paged.total ? `Showing ${(paged.page - 1) * 25 + 1}–${Math.min(paged.total, paged.page * 25)} of ${paged.total} labs` : "Showing 0 labs"}</span>
-              {paged.pages > 1 && (
-                <span className="pbtns">
-                  <button type="button" disabled={paged.page <= 1} onClick={() => paged.setPage(paged.page - 1)}>‹ Prev</button>
-                  <span style={{ alignSelf: "center" }}>Page {paged.page} of {paged.pages}</span>
-                  <button type="button" disabled={paged.page >= paged.pages} onClick={() => paged.setPage(paged.page + 1)}>Next ›</button>
-                </span>
-              )}
+              {/* One list, no pages (decision Dec 16 2026); the header stays pinned while scrolling. */}
+              <span>{sorted.length === allRows.length ? `${sorted.length} lab${sorted.length === 1 ? "" : "s"}` : `${sorted.length} of ${allRows.length} labs`}</span>
             </div>
           </div>
         </>
@@ -325,10 +329,10 @@ function MonthCell({ r, future, canEdit, isRef, onEdit }) {
   );
 }
 
-function PeriodCell({ st, prev, future, isRef }) {
+function PeriodCell({ lab, st, prev, future, isRef }) {
   // A period not started yet shows only what was entered in advance (no "No data" for it).
   if (st.monthsElapsed === 0 || (future && st.monthsWithData === 0)) return <td className={`num lwm-cell lwm-future${isRef ? " lwm-ref" : ""}`}><span className="lwm-missing">—</span></td>;
-  const ch = compareValues(st.end, prev.end);
+  const ch = nativeChange(lab, st, prev);
   const partial = st.monthsWithData < st.monthsInPeriod;
   return (
     <td className={`num lwm-cell${isRef ? " lwm-ref" : ""}`}>
@@ -344,10 +348,10 @@ function PeriodCell({ st, prev, future, isRef }) {
   );
 }
 
-function Trend({ change, usdDiff }) {
+function Trend({ change, usd }) {
   if (change.state === "missing") return <span className="lwm-missing">No data</span>;
   return (
-    <span className={`lwm-trend lwm-${change.state}`} title={`${signed(usdDiff, fmtUSD)} (${signed(change.diff, fmtINR)})`}>
+    <span className={`lwm-trend lwm-${change.state}`} title={`${signed(change.diff, usd ? fmtUSD : fmtINR)} — measured in ${usd ? "USD (billed in USD)" : "INR"}`}>
       {ARROW[change.state]} {change.state === "same" ? "No change" : pctText(change.pct)}
     </span>
   );
@@ -561,7 +565,8 @@ async function exportWorkbook({ rows, rec, months, year, mode, gran, refName, ba
         const st = (ms) => ({ inr: periodStats((m) => rec(r.lab.id, m)?.inr ?? null, ms, today), usd: periodStats((m) => rec(r.lab.id, m)?.usd ?? null, ms, today) });
         const c = st(p.months), pv = st(previousOf(p).months), ly = st(lastYearOf(p).months);
         const pc = (a, b) => { const ch = compareValues(a, b); return ch.state === "missing" ? "No data" : ch.pct == null ? "N/A" : Math.round(ch.pct * 1000) / 10; };
-        return [c.inr.end, c.usd.end, c.inr.avg == null ? null : Math.round(c.inr.avg * 100) / 100, `${c.inr.monthsWithData}/${c.inr.monthsInPeriod}`, pc(c.inr.end, pv.inr.end), pc(c.inr.end, ly.inr.end)];
+        const k = billedInUsd(r.lab) ? "usd" : "inr"; // % in the client's billing currency
+        return [c.inr.end, c.usd.end, c.inr.avg == null ? null : Math.round(c.inr.avg * 100) / 100, `${c.inr.monthsWithData}/${c.inr.monthsInPeriod}`, pc(c[k].end, pv[k].end), pc(c[k].end, ly[k].end)];
       });
       ws.addRow([...labCols(r), ...cells]);
     });

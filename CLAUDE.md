@@ -102,6 +102,8 @@ with the same context and follows the same rules. Read it fully before making ch
     comment); a trial / free feature adds nothing.
   - **Only confirmed events count** anywhere (`fetchChurnLog()` returns confirmed; `{ all: true }` adds pending / rejected /
     reversed for the report). Labs are counted once each; MRR adds up every event; amounts → INR before summing.
+  - **Full amounts** (decision Dec 16 2026): every amount in the report is written out — "$1,400 (₹1,30,000)", never "$1.4K"
+    (`fmtAmount` / `fullUSD` in `ChurnReport.jsx`); only chart axes and the bar labels of the 24-month chart stay short (hover = full).
   - Sub-tabs (session `reports.churnTab`): **Overview** (tiles Churned Labs, Contraction Labs, Churned MRR, Contraction MRR, Total
     MRR Impact, Recovered MRR, Churn Rate = labs churned ÷ labs at the period start, Contraction Rate = contraction MRR ÷ MRR at
     the start via `openingMrrINR` from `lib/kpi.js`, Pending Confirmation — each vs the Compare With year; yearly and quarter-wise
@@ -130,12 +132,14 @@ with the same context and follows the same rules. Read it fully before making ch
     advance are entered as they come in); the cards still compare the latest STARTED period, and a future period in the Quarterly / Half /
     Yearly view shows only what was entered in advance.
   - Rules: missing month = missing (never 0, never "no change"); % N/A when the base is 0 or missing; period-end = the last started month
-    of the period, average = months with a figure (labelled "n/3 mo" when partial); totals summed in INR, USD totals add each month's stored
+    of the period, average = months with a figure (labelled "n/3 mo" when partial); **a client's own change (Trend column, period
+    cells, the Increased / Decreased / No Change counts, export %) is measured in its BILLING currency** — USD for ROW, INR for Domestic
+    (decision Dec 16 2026: in INR a $4,000 → $4,000 client read −0.3% because the saved rate moved); totals and Net MRR Change summed in INR, USD totals add each month's stored
     USD (never INR + USD). Calendar (Jan–Dec) or Financial (Apr–Mar) year; comparison Monthly (editable cells) / Quarterly / Half Year /
     Yearly (read-only, end + avg + change). Cards (Total Labs, Increased, Decreased, No Change, Net MRR Change) compare the latest started
     period with the previous one (MoM / QoQ / HoH) or the same period last year (YoY) and show the denominator; churned clients are listed
     and in the money but not in the lab counts. Chart: Total (blue), Average per client (green, right axis), Previous Year (grey dashed), gaps
-    kept. Excel export (`exceljs`, loaded only on export): Summary, Monthly MRR, Quarterly, Half-Yearly, Yearly, Audit History (what RLS
+    kept. The table is ONE list, no pages (decision Dec 16 2026), with a count under it. Excel export (`exceljs`, loaded only on export): Summary, Monthly MRR, Quarterly, Half-Yearly, Yearly, Audit History (what RLS
     lets the person see). Session keys `reports.mrr*`. Demo mode keeps saves in memory (starts empty).
 - **Lab identity, split on purpose**: `labs.id` is the internal primary key, set once at creation,
   referenced by every other table's `lab_id` foreign key — it is never renamed. `labs.lab_code` is
