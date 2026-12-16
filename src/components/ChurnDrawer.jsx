@@ -4,7 +4,7 @@ import { labSelectOptions } from "../lib/selectOptions";
 import { fmtMoney } from "../lib/format";
 import { todayISO } from "../lib/dates";
 import {
-  CHURN_CATEGORIES, CHURN_REASONS, RECOVERY_STATUSES, CONFIRMATION_LABEL, churnTypeLabel, fetchChurnChanges,
+  CHURN_CATEGORIES, isListedCategory, CHURN_REASONS, RECOVERY_STATUSES, CONFIRMATION_LABEL, churnTypeLabel, fetchChurnChanges,
 } from "../lib/churn";
 
 const pickStyle = { width: "100%", border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px", fontSize: 13, fontFamily: "inherit", background: "var(--surface)", color: "var(--text)" };
@@ -14,6 +14,8 @@ const MAX = 500;
 // `labs` = the labs this person may log on (a CSM: only their own) — the pickers offer nothing else.
 // `event` = the entry being edited, or null to add one. `presetLabId` fills in the lab (lab page). For a Lead, an existing
 // entry also shows Confirm / Reject (pending churn) or Reverse (confirmed churn). Every action is handed to the parent.
+const OTHER_CAT = "__other";
+
 export default function ChurnDrawer({ event, presetLabId, presetType, labs, labsById, isLead, saving, onClose, onSave, onConfirm, onReject, onReverse, onDelete }) {
   const adding = !event;
   const [error, setError] = useState("");
@@ -21,7 +23,8 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
     labId: event?.labId || presetLabId || "",
     churnType: event?.churnType || presetType || "Churned",
     effectiveDate: event?.effectiveDate || todayISO(),
-    category: event?.category || "",
+    category: event?.category && !isListedCategory(event.category) ? OTHER_CAT : event?.category || "",
+    otherCategory: event?.category && !isListedCategory(event.category) ? event.category : "",
     previousMrr: event?.previousMrr != null ? String(event.previousMrr) : event ? String(event.mrrLost || "") : presetLabId ? String(labsById[presetLabId]?.mrr || "") : "",
     currentMrr: event?.currentMrr != null ? String(event.currentMrr) : "",
     reasonCategory: event?.reasonCategory || "",
@@ -78,13 +81,15 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
     if (!form.effectiveDate) return setError("Add the effective date.");
     if (form.effectiveDate > todayISO()) return setError("The effective date can't be in the future.");
     if (!churn && !form.category) return setError("Choose what was reduced (category / module).");
+    if (!churn && form.category === OTHER_CAT && !form.otherCategory.trim()) return setError("Type the category (you picked Other…).");
     if (!(prev > 0)) return setError("Enter the previous MRR.");
     if (!churn && form.currentMrr === "") return setError("Enter the current MRR (what's left after the reduction).");
     if (!churn && cur >= prev) return setError("Current MRR must be lower than previous MRR for a contraction.");
     if (!form.reasonCategory) return setError("Choose a reason.");
     if (!form.explanation.trim()) return setError("Add the detailed explanation.");
-    const { target: _t, ...rest } = form;
-    onSave({ ...rest, labId: childId || form.labId, category: churn ? "Full Lab" : form.category, childIds: allLabsPicked ? childOptions.map((c) => c.id) : [] });
+    const { target: _t, otherCategory: _o, ...rest } = form;
+    const category = churn ? "Full Lab" : form.category === OTHER_CAT ? form.otherCategory.trim() : form.category;
+    onSave({ ...rest, labId: childId || form.labId, category, childIds: allLabsPicked ? childOptions.map((c) => c.id) : [] });
   }
 
   const statusTone = event?.confirmation === "pending" ? "warn" : event?.confirmation === "confirmed" ? "" : "dim";
@@ -175,8 +180,13 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
                     <select value={form.category} onChange={(e) => set("category", e.target.value)} aria-label="Event Category">
                       <option value="">Select category / module</option>
                       {CHURN_CATEGORIES.filter((c) => c !== "Full Lab").map((c) => <option key={c} value={c}>{c}</option>)}
+                      <option value={OTHER_CAT}>Other… (type it)</option>
                     </select>
                   )}
+                {!churn && form.category === OTHER_CAT && (
+                  <input style={{ marginTop: 6 }} maxLength={80} autoFocus value={form.otherCategory} onChange={(e) => set("otherCategory", e.target.value)}
+                    placeholder="Type what was reduced, e.g. Lab Analytics" aria-label="Other category" />
+                )}
               </div>
               {churn && adding && !isLead && (
                 <div className="hint" style={{ marginTop: 8, fontSize: 11.5, color: "var(--text-dim)" }}>

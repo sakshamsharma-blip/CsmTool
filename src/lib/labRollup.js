@@ -25,6 +25,18 @@ export function computeLabRollup(labs) {
   });
 }
 
+// Lab COUNTS leave churned labs out (decision Dec 16 2026): a Churned lab stays listed with its pill, but isn't counted in
+// Total / Parent / Child / Active / Inactive, clients or labs anywhere. MRR needs no rule (a confirmed churn sets it to 0).
+export const isChurnedLab = (l) => l?.status === "Churned";
+export const countedLabs = (labs) => labs.filter((l) => !isChurnedLab(l));
+// Counts for rollup rows: parents = clients not churned, children = child labs not churned (a churned parent's live child
+// still counts as a lab).
+export function labCounts(rows) {
+  const parents = rows.filter((r) => !isChurnedLab(r)).length;
+  const children = rows.reduce((s, r) => s + r.children.filter((c) => !isChurnedLab(c)).length, 0);
+  return { parents, children, total: parents + children };
+}
+
 // Flattens rollup rows (parents + their children) into one list — used wherever a view needs every
 // individual lab rather than parent-grouped rows (e.g. Collections, Dashboard's Collections chart).
 export function flattenRollup(rows) {

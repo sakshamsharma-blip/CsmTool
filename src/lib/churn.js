@@ -20,8 +20,10 @@ export const churnTypeLabel = (t) => (t === "Churned" ? "Churn" : "Contraction")
 
 export const CHURN_CATEGORIES = [
   "Full Lab", "Inventory Module", "User Login / License", "Sub Center / Branch", "PACS Module", "Smart Report",
-  "WhatsApp / Communication Module", "Logistic App", "Purchased Feature", "Other Module",
+  "WhatsApp / Communication Module", "Logistic App", "CC Login", "Discount Offer", "Purchased Feature", "Other Module",
 ];
+// The category field also takes a typed one ("Other…" in the form); `churn_log.category` is free text.
+export const isListedCategory = (c) => CHURN_CATEGORIES.includes(c);
 export const CHURN_REASONS = [
   "Pricing / Budget", "Business Closure", "Competitor", "Service / Support Issues", "Product Limitations", "Low Adoption",
   "Center Closure", "Volume Reduction", "Business / Management Decision", "Other",

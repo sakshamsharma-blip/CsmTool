@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSessionState } from "../lib/useSessionState";
 import { fmtINR, fmtUSD, fmtMoney, toINR, toUSD, segmentFor, SEG_BANDS } from "../lib/format";
 import { isHealthyStatus } from "../lib/pulse";
-import { computeLabRollup } from "../lib/labRollup";
+import { computeLabRollup, labCounts, isChurnedLab } from "../lib/labRollup";
 import { SUPABASE_CONFIGURED } from "../supabaseClient";
 import { fetchAllVisits } from "../lib/visits";
 import { computeSentimentHealth, HEALTH_BUCKET_COLORS } from "../lib/labHealth";
@@ -170,19 +170,20 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
     if (scopeCsm) r = r.filter((row) => row.csm === scopeCsm || row.children.some((c) => c.csm === scopeCsm));
     return r;
   }, [labs, scopeCsm]);
-  const totalLabs = allRowsForTiles.length + allRowsForTiles.reduce((s, r) => s + r.children.length, 0);
+  const counts = labCounts(allRowsForTiles); // churned labs are listed but not counted (decision Dec 16 2026)
+  const totalLabs = counts.total;
   const activeCount = allRowsForTiles.filter((r) => r.status === "Active").length +
     allRowsForTiles.reduce((s, r) => s + r.children.filter((c) => c.status === "Active").length, 0);
   // Total MRR/ARR mix Domestic and ROW labs together, so every lab's own-currency amount is
   // converted to INR before summing — a raw sum would silently add dollars to rupees.
   const totalMRR = allRowsForTiles.reduce((s, r) => s + toINR(r.mrr, r.region), 0);
   // Lab Health (Sentiment) counts — every lab (parents and child labs), same way Active / Inactive are counted.
-  const everyLabInScope = allRowsForTiles.flatMap((r) => [r, ...r.children]);
+  const everyLabInScope = allRowsForTiles.flatMap((r) => [r, ...r.children]).filter((l) => !isChurnedLab(l));
   const healthCount = (bucket) => everyLabInScope.filter((l) => sentimentHealthOf(l).bucket === bucket).length;
   const tiles = [
     ["Total Labs", totalLabs, ""],
-    ["Parent Labs (Clients)", allRowsForTiles.length, ""],
-    ["Child Labs", allRowsForTiles.reduce((s, r) => s + r.children.length, 0), ""],
+    ["Parent Labs (Clients)", counts.parents, ""],
+    ["Child Labs", counts.children, ""],
     ["Active Labs", activeCount, "ok"],
     ["Inactive Labs", totalLabs - activeCount, totalLabs - activeCount > 0 ? "bad" : ""],
     ["Needs Attention (Lab Health)", healthCount("Needs Attention"), healthCount("Needs Attention") > 0 ? "warn" : ""],

@@ -4,7 +4,7 @@ import { useSessionState } from "../lib/useSessionState";
 import { useKpiData } from "../lib/useKpiData";
 import { useChartTooltip } from "../lib/useChartTooltip";
 import { useScopedCsm } from "../lib/useScopedCsm";
-import { clientGroups } from "../lib/labRollup";
+import { clientGroups, countedLabs } from "../lib/labRollup";
 import { filterLabsByLabType, LAB_TYPES } from "../lib/labs";
 import { KPI_DEFS, computeKpis, scoreKpis, targetFor, saveKpiSettings } from "../lib/kpi";
 import { GRANULARITIES, periodsFor, periodContaining, previousPeriod, isFuture } from "../lib/periods";
@@ -226,7 +226,7 @@ function TeamDashboard({ names, labs, period, compare, trendPeriods, forCsm, for
   const groups = clientGroups(labs);
   const lowAdoption = groups.filter((g) => { const v = clientScores(g, period)?.adoptionPct; return v != null && v < 50; });
   const cutoff = daysFromTodayISO(-30);
-  const noCheckin = labs.filter((l) => !(data.visitsByLab[l.id] || []).some((v) => v.visitDate >= cutoff));
+  const noCheckin = countedLabs(labs).filter((l) => !(data.visitsByLab[l.id] || []).some((v) => v.visitDate >= cutoff));
   const ids = new Set(labs.map((l) => l.id)), byId = Object.fromEntries(labs.map((l) => [l.id, l]));
   const overdue = data.invoices.filter((i) => ids.has(i.labId) && i.dueDate && i.dueDate < today && i.total > i.collectedManual)
     .reduce((s, i) => s + toINR(i.total - i.collectedManual, byId[i.labId].region), 0);
@@ -246,7 +246,7 @@ function TeamDashboard({ names, labs, period, compare, trendPeriods, forCsm, for
   return (
     <>
       <div className="an-tiles" style={{ gridTemplateColumns: "repeat(6, minmax(0,1fr))" }}>
-        <Tile value={labs.length} label="Total Labs" />
+        <Tile value={countedLabs(labs).length} label="Total Labs" />
         <Tile value={fmtCompactMoney(totalMrr * 12)} label="Total ARR" />
         <Tile value={rows.length} label="CSMs" />
         <Tile tone="good" value={fmtPct(team.total)} label="Overall KPI score" sub={period.label} />

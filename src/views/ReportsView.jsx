@@ -3,9 +3,10 @@ import InboxUpdatesView from "./InboxUpdatesView";
 import { useSessionState } from "../lib/useSessionState";
 import { fmtINR, fmtAmount, toINR, segmentFor, SEG_BANDS } from "../lib/format";
 import ChurnReport from "../components/ChurnReport";
+import LabWiseMrr from "../components/LabWiseMrr";
 import { filterLabsByLabType } from "../lib/labs";
 import { useScopedCsm } from "../lib/useScopedCsm";
-import { computeLabRollup } from "../lib/labRollup";
+import { computeLabRollup, labCounts, isChurnedLab } from "../lib/labRollup";
 import ScopeToggle from "../components/ScopeToggle";
 import FxRate from "../components/FxRate";
 import SearchSelect from "../components/SearchSelect";
@@ -62,7 +63,8 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
     breakdownLabs.forEach((r) => {
       const k = keyOf(r);
       const g = (groups[k] = groups[k] || { key: k, clients: 0, labs: 0, mrr: 0 });
-      g.clients += 1; g.labs += 1 + r.children.length; g.mrr += toINR(r.mrr, r.region);
+      // Churned labs aren't counted (decision Dec 16 2026); their MRR is 0 anyway.
+      g.clients += isChurnedLab(r) ? 0 : 1; g.labs += labCounts([r]).total; g.mrr += toINR(r.mrr, r.region);
     });
     const total = Object.values(groups).reduce((sum, g) => sum + g.mrr, 0);
     return Object.values(groups).map((g) => ({ ...g, pct: total ? g.mrr / total : 0 })).sort((a, b) => b.mrr - a.mrr);
@@ -95,7 +97,7 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
     breakdownLabs.forEach((l) => {
       const seg = segmentFor(toINR(l.mrr, l.region)).code;
       if (!countGrid[seg] || !(l.csm in countGrid[seg])) return;
-      countGrid[seg][l.csm] += 1;
+      if (!isChurnedLab(l)) countGrid[seg][l.csm] += 1;
     });
     const countColTotals = {};
     cols.forEach((c) => { countColTotals[c] = SEGMENTS.reduce((s, seg) => s + (countGrid[seg][c] || 0), 0); });
@@ -109,13 +111,14 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
   // percentages are always against the WHOLE company, even when the view is narrowed to one CSM.
   const csmShare = useMemo(() => {
     const allRollup = computeLabRollup(labs);
-    const totalClients = allRollup.length; // clients = parent labs (a child counts under its parent)
+    const totalClients = labCounts(allRollup).parents; // clients = parent labs not churned (a child counts under its parent)
     const totalMrr = allRollup.reduce((s, r) => s + toINR(r.mrr, r.region), 0);
     const names = [...new Set(labs.map((l) => l.csm).filter(Boolean))].sort();
     const rows = names.map((name) => {
       const clients = allRollup.filter((r) => r.csm === name);
       const mrr = clients.reduce((s, r) => s + toINR(r.mrr, r.region), 0);
-      return { name, clients: clients.length, mrr, clientPct: totalClients ? clients.length / totalClients : 0, mrrPct: totalMrr ? mrr / totalMrr : 0 };
+      const n = labCounts(clients).parents;
+      return { name, clients: n, mrr, clientPct: totalClients ? n / totalClients : 0, mrrPct: totalMrr ? mrr / totalMrr : 0 };
     }).filter((r) => !scopeCsm || r.name === scopeCsm);
     return { rows, totalClients, totalMrr };
   }, [labs, scopeCsm]);
@@ -139,6 +142,7 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
       <div className="tabbar">
         <button className={`tabbtn${tab === "mrr" ? " active" : ""}`} onClick={() => setTab("mrr")}>MRR Breakdown</button>
         <button className={`tabbtn${tab === "churn" ? " active" : ""}`} onClick={() => setTab("churn")}>Churn Report</button>
+        <button className={`tabbtn${tab === "labmrr" ? " active" : ""}`} onClick={() => setTab("labmrr")}>Lab-wise MRR</button>
         {/* The Account inbox (decision Nov 27 2026): same as Inbox → Account, with its own filters and scope. */}
         <button className={`tabbtn${tab === "inbox" ? " active" : ""}`} onClick={() => setTab("inbox")}>{counts?.account ? `Inbox (${counts.account} unread)` : "Inbox"}</button>
       </div>
@@ -156,6 +160,10 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
       {tab === "churn" && (
         <ChurnReport allLabs={allLabs} labs={labs} scopeCsm={scopeCsm} scopeLabel={scopeLabel} viewer={viewer} idByName={idByName}
           onOpenLab={onOpenLab} onPatchLab={onPatchLab} showToast={showToast} />
+      )}
+
+      {tab === "labmrr" && (
+        <LabWiseMrr labs={labs} scopeCsm={scopeCsm} scopeLabel={scopeLabel} viewer={viewer} idByName={idByName} onOpenLab={onOpenLab} showToast={showToast} />
       )}
 
       {tab === "mrr" && (

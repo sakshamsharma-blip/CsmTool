@@ -83,7 +83,8 @@ with the same context and follows the same rules. Read it fully before making ch
   `components/ChurnReport.jsx`, `components/ChurnDrawer.jsx`):
   - Every churn / contraction is an **event** in `churn_log` (a lab can have many; none overwrites another): effective date
     (`churn_month`), type (`Churned` = "Churn" / `Contraction`), category (`CHURN_CATEGORIES`: Full Lab, a module, User Login /
-    License, Sub Center / Branch, Purchased Feature, …), previous / current MRR (lab's own currency), MRR impact `mrr_lost` =
+    License, Sub Center / Branch, CC Login, Discount Offer, Purchased Feature, … — plus **"Other…" to type a category** (decision Dec 16 2026;
+    `churn_log.category` is free text, a typed one reopens as Other + its text), previous / current MRR (lab's own currency), MRR impact `mrr_lost` =
     previous − current (auto), reason (`CHURN_REASONS`, required), detailed explanation (required, 500 chars), optional recovery
     (`RECOVERY_STATUSES` Not Recoverable / In Discussion / Recovery Planned / Recovered, recovery MRR, expected date, remarks).
     Edits are kept in `churn_changes` (history in the drawer). Older rows read as confirmed with Category / Reason "Not set".
@@ -110,6 +111,30 @@ with the same context and follows the same rules. Read it fully before making ch
     (donut + ranked table, click → its labs; contraction by category), **Historical Trends** (24 months, quarterly year vs year,
     year on year, CSM × year, CSV). Filters: Reporting Year, Compare With, Quarter, Event Type (+ My Labs / Team View, CSM, Lab
     Type above). An event belongs to the CSM stored on it (the lab's CSM when logged).
+- **Churned labs aren't counted** (decision Dec 16 2026, `isChurnedLab` / `countedLabs` / `labCounts` in `lib/labRollup.js`): a lab with
+  status Churned stays LISTED everywhere (red Churned pill) but is left out of every lab COUNT — Total Labs / Dashboard tiles (Total, Parent,
+  Child, Active, Inactive — it no longer counts as Inactive — and Lab Health counts), Dashboard's By CSM labs, Financial Reports clients / labs
+  (CSM share, location tables, segment count matrix), the Adoption / Expansion Clients tile and KPI's Total Labs / no-check-in list. Feedback
+  coverage already left them out. NOT changed: `clientGroups` (KPI Retention and Collection still need the churned labs' data), the Churn
+  Report's own "labs at the period start", and money totals (a confirmed churn's MRR is 0 anyway).
+- **Lab-wise MRR** (Financial Reports, third tab; decision Dec 16 2026; migration 0057; `lib/monthlyMrr.js`, `components/LabWiseMrr.jsx`):
+  - One MRR figure per CLIENT (parent lab) per calendar month in `lab_monthly_mrr` (unique lab + month), typed in INR or USD; the other
+    side is converted with the live ECB rate (`getUsdInrInfo`) AT SAVE TIME and stored with it (rate, direction, date, source) — never
+    recalculated. It is its own record: it **never changes `labs.mrr`** (four independent sections).
+  - Seeded by 0057 for Nov 2026 (each lab's last `mrr_snapshot` before 1 Dec IST) and Dec 2026 (current MRR), rolled up per client by the
+    Billing Mode rule; no MRR history exists before 17 Nov 2026, so earlier months start empty and are typed in (owner's decision).
+  - Edit: a Lead / Manager / Admin edits every client, a CSM only their own (RLS, same shape as 0056). Optimistic locking: each update must
+    set `version` = old + 1 (DB trigger; `saveMonthlyMrr` sends `.eq("version")`), else `MrrConflictError` → "Reload this month". Who / when
+    are set by the trigger. Every insert / update / delete writes `lab_monthly_mrr_audit` (trigger only; read-only to people, RLS-scoped);
+    optional reason via `change_reason`. Months after the current one can't be edited.
+  - Rules: missing month = missing (never 0, never "no change"); % N/A when the base is 0 or missing; period-end = the last started month
+    of the period, average = months with a figure (labelled "n/3 mo" when partial); totals summed in INR, USD totals add each month's stored
+    USD (never INR + USD). Calendar (Jan–Dec) or Financial (Apr–Mar) year; comparison Monthly (editable cells) / Quarterly / Half Year /
+    Yearly (read-only, end + avg + change). Cards (Total Labs, Increased, Decreased, No Change, Net MRR Change) compare the latest started
+    period with the previous one (MoM / QoQ / HoH) or the same period last year (YoY) and show the denominator; churned clients are listed
+    and in the money but not in the lab counts. Chart: Total (blue), Team Average (green, right axis), Previous Year (grey dashed), gaps
+    kept. Excel export (`exceljs`, loaded only on export): Summary, Monthly MRR, Quarterly, Half-Yearly, Yearly, Audit History (what RLS
+    lets the person see). Session keys `reports.mrr*`. Demo mode keeps saves in memory (starts empty).
 - **Lab identity, split on purpose**: `labs.id` is the internal primary key, set once at creation,
   referenced by every other table's `lab_id` foreign key — it is never renamed. `labs.lab_code` is
   the separate, freely-editable, user-facing "Lab ID" (unique; case-sensitive at the DB level,
@@ -278,7 +303,7 @@ with the same context and follows the same rules. Read it fully before making ch
   India from the built-in `lib/indiaCities.js`, other countries from countriesnow.space (`fetchCities` in
   `lib/geography.js`, cached, 6s timeout), always plus cities already on our labs; any typed city is allowed.
   Changing Country / State clears City.
-- **Financial Reports** opens on **MRR Breakdown**, the first tab; Churn Report is second, then Inbox (the Account inbox, Nov 27 2026) (Nov 23 2026, session key `reports.view`). MRR by Country, by State and by City are three separate full-width tables, one under another (`LocationTable` in `ReportsView.jsx`), each with: Clients, Labs, MRR, % of MRR, ARR (no Avg MRR / client), no paging or sideways scroll; it scrolls down inside the card (max 420px) with the header and a Total row pinned, and has a checkbox filter with search (`components/MultiSelectFilter.jsx`, empty = all; remembered per table). Use MultiSelectFilter for any new tick-several filter.
+- **Financial Reports** opens on **MRR Breakdown**, the first tab; Churn Report is second, Lab-wise MRR third (Dec 16 2026), then Inbox (the Account inbox, Nov 27 2026) (Nov 23 2026, session key `reports.view`). MRR by Country, by State and by City are three separate full-width tables, one under another (`LocationTable` in `ReportsView.jsx`), each with: Clients, Labs, MRR, % of MRR, ARR (no Avg MRR / client), no paging or sideways scroll; it scrolls down inside the card (max 420px) with the header and a Total row pinned, and has a checkbox filter with search (`components/MultiSelectFilter.jsx`, empty = all; remembered per table). Use MultiSelectFilter for any new tick-several filter.
 - **Financial Reports → MRR Breakdown** has Region, Country, State and City filters (each only offers what exists inside the choices
   before it; they narrow every table except CSM share) and
   "MRR by State" / "MRR by City" tables (clients, labs, MRR, % of MRR, avg per client, ARR).
@@ -504,7 +529,8 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Still conceptual / not real yet**: Zoho Books sync for Collections (currently simulated/
   manual), full Plan CRUD beyond toggling module/param membership. **Support & Tickets** is a sidebar link that opens
   Flow (https://creliohealthflow.vercel.app/, the CS ↔ Product escalation tracker) in a new tab.
-- Latest migration: `0056_churn_events.sql` (Churn Report events, Lead confirmation, `churn_changes`) — 0001–0056 are applied (0056 on Dec 4 2026). After 0035 the RLS helpers are `private.current_profile_id()`, `private.is_lead_or_admin()`,
+- Latest migration: `0057_lab_monthly_mrr.sql` (Lab-wise MRR table, audit, seed of Nov / Dec 2026) — **written Dec 16 2026, NOT applied yet**
+  (the owner runs it in the SQL Editor). 0001–0056 are applied (0056 on Dec 4 2026). After 0035 the RLS helpers are `private.current_profile_id()`, `private.is_lead_or_admin()`,
   `private.is_admin()` (not API-exposed) — new policies must call those, not `public.*`. Applied
   migrations are now listed in `supabase_migrations.schema_migrations` — when you run a new file, also add its row
   there (see the note at the top of 0026).

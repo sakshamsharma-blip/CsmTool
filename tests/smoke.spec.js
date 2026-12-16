@@ -555,6 +555,14 @@ test("Churn Report: a CSM's churn is a request until a Lead confirms it; then th
   await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
   await page.locator(".churn-subtabs .tabbtn", { hasText: "Lab-wise" }).click();
   await page.getByLabel("Status").selectOption("pending");
+  // Counts before the churn is confirmed (a churned lab stays listed but isn't counted — decision Dec 16 2026).
+  await page.evaluate(() => { location.hash = "#/list"; });
+  const tile = (label) => page.locator(".tile", { has: page.locator(".tlabel", { hasText: new RegExp(`^${label.replace(/[()]/g, "\\$&")}$`) }) }).locator(".tval");
+  const before = { total: Number(await tile("Total Labs").innerText()), parents: Number(await tile("Parent Labs (Clients)").innerText()), inactive: Number(await tile("Inactive Labs").innerText()) };
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.locator(".churn-subtabs .tabbtn", { hasText: "Lab-wise" }).click();
+  await page.getByLabel("Status").selectOption("pending");
   await page.locator(".churn-table tbody tr", { hasText: "Medcis Group" }).first().click();
   await page.locator(".drawer.show").getByRole("button", { name: "Confirm churn" }).click();
   await expect(page.getByText(/Churn confirmed/)).toBeVisible();
@@ -563,6 +571,83 @@ test("Churn Report: a CSM's churn is a request until a Lead confirms it; then th
   await expect(churned.locator(".status-pill", { hasText: /^Churned$/ })).toBeVisible();
   await expect(churned.getByText("Churn pending")).toHaveCount(0);
   await expect(churned.locator(".mrr-cell").first()).toContainText("$0");
+  // Listed, but not counted: Total and Parent drop by one, and it isn't counted as Inactive either.
+  await expect(tile("Total Labs")).toHaveText(String(before.total - 1));
+  await expect(tile("Parent Labs (Clients)")).toHaveText(String(before.parents - 1));
+  await expect(tile("Inactive Labs")).toHaveText(String(before.inactive));
+});
+
+test("Churn Report: a contraction category can be typed with Other…", async ({ page }) => {
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.getByRole("button", { name: "+ Add Churn / Contraction" }).click();
+  const drawer = page.locator(".drawer.show");
+  await drawer.getByRole("radio", { name: /Contraction/ }).click();
+  const cat = drawer.getByLabel("Event Category");
+  await expect(cat.locator("option", { hasText: "CC Login" })).toHaveCount(1);
+  await expect(cat.locator("option", { hasText: "Discount Offer" })).toHaveCount(1);
+  await cat.selectOption({ label: "Other… (type it)" });
+  await drawer.locator(".ss-input").click();
+  await drawer.locator(".ss-input").fill("Medcis");
+  await page.getByRole("option", { name: /Medcis Group/ }).click();
+  await drawer.getByLabel("Current MRR").fill("30000");
+  await drawer.getByLabel("Reason").selectOption("Competitor");
+  await drawer.getByLabel("Detailed Explanation").fill("Dropped the analytics add-on.");
+  await drawer.getByRole("button", { name: /Save|Log/ }).last().click();
+  await expect(drawer.getByRole("alert")).toContainText("Type the category");
+  await drawer.getByLabel("Other category").fill("Lab Analytics");
+  await drawer.getByRole("button", { name: /Save|Log/ }).last().click();
+  await expect(page.getByText(/Contraction logged/)).toBeVisible();
+  await page.locator(".churn-subtabs .tabbtn", { hasText: "Lab-wise" }).click();
+  await expect(page.locator(".churn-table tbody tr", { hasText: "Lab Analytics" }).first()).toBeVisible();
+});
+
+test("Lab-wise MRR: enter a month in INR or USD, see it converted, compared and in the cards", async ({ page }) => {
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Lab-wise MRR" }).click();
+  for (const t of ["Total Labs", "Increased MRR", "Decreased MRR", "No Change", "Net MRR Change"]) {
+    await expect(page.locator(".lwm-tiles .slabel", { hasText: t })).toBeVisible();
+  }
+  await expect(page.getByText(/Monthly MRR Trend/)).toBeVisible();
+  await expect(page.getByText(/Showing 1–\d+ of \d+ labs/)).toBeVisible();
+  // Nothing entered yet: no comparison, no % (missing is not "no change").
+  await expect(page.locator(".lwm-tiles .stile", { hasText: "No Change" }).locator(".sval")).toHaveText("0");
+  await page.getByPlaceholder("Search Lab ID or name…").fill("iGenetic");
+  const row = page.locator(".lwm-table tbody tr", { hasText: "iGenetic" }).first();
+  await expect(row.getByText("No data").first()).toBeVisible();
+
+  // Previous month (MoM base) in INR.
+  const editMonth = async (index, currency, amount) => {
+    await row.locator(".lwm-cell").nth(index).locator(".lwm-pencil").click();
+    const modal = page.locator(".modal-box.show");
+    await modal.getByRole("button", { name: currency === "INR" ? "₹ INR" : "$ USD" }).click();
+    await modal.getByLabel("Monthly MRR").fill(String(amount));
+    await expect(modal.getByText(/at \$1 = ₹/)).toBeVisible();
+    await modal.getByRole("button", { name: "Save" }).click();
+    await expect(modal).toHaveCount(0);
+  };
+  const month = new Date().getMonth(); // the column of this month (calendar year)
+  if (month === 0) return; // January has no earlier month in the year to compare in this table
+  await editMonth(month - 1, "INR", 50000);
+  await editMonth(month, "INR", 60000);
+  await expect(row.locator(".lwm-cell").nth(month)).toContainText("₹60,000");
+  await expect(row.locator(".lwm-trend")).toContainText("▲ +20.0%");
+  await expect(page.locator(".lwm-tiles .stile", { hasText: "Increased MRR" }).locator(".sval")).toHaveText("1");
+
+  // Switching the input currency converts the typed amount; history shows both saves.
+  await row.locator(".lwm-cell").nth(month).locator(".lwm-pencil").click();
+  const modal = page.locator(".modal-box.show");
+  await expect(modal.getByText(/version 1/)).toBeVisible();
+  await modal.getByRole("button", { name: "$ USD" }).click();
+  await expect(modal.getByLabel("Monthly MRR")).not.toHaveValue("60000");
+  await modal.getByRole("button", { name: "Show change history" }).click();
+  await expect(modal.locator(".lwm-history li")).toHaveCount(1);
+  await modal.getByRole("button", { name: "Cancel" }).click();
+
+  // Quarterly view is read-only, with period-end and average.
+  await page.locator(".lwm-seg button", { hasText: "Quarterly" }).click();
+  await expect(page.locator(".lwm-table .lwm-pencil")).toHaveCount(0);
+  await expect(row.locator(".lwm-avg").first()).toBeVisible();
 });
 
 test("Lab page: Log Churn / Contraction on a parent must say which lab — all labs, the parent or a child", async ({ page }) => {

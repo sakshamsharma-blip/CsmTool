@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { SUPABASE_CONFIGURED } from "../supabaseClient";
 import { fmtINR, fmtUSD, fmtAmount, fmtMoney, toINR, toUSD, segmentFor } from "../lib/format";
-import { computeLabRollup } from "../lib/labRollup";
+import { computeLabRollup, labCounts } from "../lib/labRollup";
 import { fetchAllLabsAdoption, computeSavedLabScores, averageScores, groupScores, fmtScore } from "../lib/adoption";
 import { fetchAllPitchStatus } from "../lib/pitch";
 import { fetchAllCollectionsItems, labDueSummary, AGING_COLORS, COLLECTION_STATUSES } from "../lib/collections";
@@ -91,8 +91,9 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
   // the Labs list below) a Child. Not rolled up across a group.
   function sentimentHealthOf(lab) { return computeSentimentHealth(visitsByLab[lab.id]); }
 
-  const childCount = rows.reduce((s, r) => s + r.children.length, 0);
-  const totalLabs = rows.length + childCount;
+  const counts = labCounts(rows); // churned labs aren't counted (decision Dec 16 2026)
+  const childCount = counts.children;
+  const totalLabs = counts.total;
   const totalMRR = rows.reduce((s, r) => s + toINR(r.mrr, r.region), 0);
   const activeCount = rows.filter((r) => r.status === "Active").length + rows.reduce((s, r) => s + r.children.filter((c) => c.status === "Active").length, 0);
   const atRiskCount = rows.filter((r) => r.status === "At Risk").length + rows.reduce((s, r) => s + r.children.filter((c) => c.status === "At Risk").length, 0);
@@ -168,7 +169,7 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
 
   const byCsm = (isHead && scope === "team" && !csmFilter) ? csmNames.map((name) => {
     const csmRows = allRows.filter((r) => r.csm === name || r.children.some((c) => c.csm === name));
-    const labCount = csmRows.length + csmRows.reduce((s, r) => s + r.children.length, 0);
+    const labCount = labCounts(csmRows).total;
     const mrr = csmRows.reduce((s, r) => s + toINR(r.mrr, r.region), 0);
     const avgAdopt = averageScores(csmRows.map((r) => scoreOf(r, name)));
     const openTasks = getOpenTasksFor(tasksInView, name).length;
@@ -185,7 +186,7 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
 
       <div className="summary-grid" style={{ gridTemplateColumns: "repeat(5,1fr)", marginBottom: 8 }}>
         <div className="stile"><div className="sval">{totalLabs}</div><div className="slabel">Total Labs</div></div>
-        <div className="stile"><div className="sval">{rows.length}</div><div className="slabel">Parent Labs (Clients)</div></div>
+        <div className="stile"><div className="sval">{counts.parents}</div><div className="slabel">Parent Labs (Clients)</div></div>
         <div className="stile"><div className="sval">{childCount}</div><div className="slabel">Child Labs</div></div>
         <div className="stile"><div className="sval" style={{ color: "var(--accent)" }}>{fmtUSD(toUSD(totalMRR, "Domestic"))}<span className="tval-sub">({fmtINR(totalMRR)})</span></div><div className="slabel">Total MRR</div></div>
         <div className="stile"><div className="sval" style={{ color: "var(--ok)" }}>{activeCount}</div><div className="slabel">Active</div></div>

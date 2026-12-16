@@ -16,7 +16,7 @@ It is **live and in daily use** at `creliocsm360.vercel.app`, and still being ac
 
 | Area | What it's for |
 | --- | --- |
-| **Customer Master (Labs)** | Every lab, with Plan, CSM owner, region, Lab Type (Pathology / Radiology / both), parent/child hierarchy, editable Lab Name and Lab ID. Segments A–E by MRR (A ₹1,00,000+ · B ₹75,000+ · C ₹50,000+ · D ₹25,000+ · E below). Filter by Lab Type or Lab Health (Sentiment) on Total Labs; Lab Type is a filter on every lab screen |
+| **Customer Master (Labs)** | Every lab, with Plan, CSM owner, region, Lab Type (Pathology / Radiology / both), parent/child hierarchy, editable Lab Name and Lab ID. Segments A–D by MRR (A ₹1,00,000+ · B ₹50,000+ · C ₹25,000+ · D ₹0–₹24,999). Filter by Lab Type or Lab Health (Sentiment) on Total Labs; Lab Type is a filter on every lab screen |
 | **Adoption** | Analytics, CSM Performance and Module-wise tabs with trends by month, quarter, half-year or year, plus the Adoption Template tab. Each client counts once (parent and child labs averaged); parents have a Lab Overall Adoption tab |
 | **KPI Management** | Six weighted KPIs per CSM (Adoption, POC Check-in, Retention, Expansion, Collection, Task Closure): team dashboard, CSM report, targets and weights editable by Leads / Admins |
 | **Adoption Template** | The catalog of modules/parameters; each is Adoption (base plan) or Expansion (paid add-on), Mandatory or Optional. Module weights total exactly 100%, and so do each module's parameter weights (one-click Rescale). Editable by CSM Leads / Admins |
@@ -33,7 +33,7 @@ It is **live and in daily use** at `creliocsm360.vercel.app`, and still being ac
 | **Feedback & NPS** | CSMs record feedback collected via Google Form, email or WhatsApp (NPS 0–10, 1–5 rating, given by a lab POC, comment, link) and testimonials (video or written, with topics, rating, publication status and consent). Five tabs: Overview, Lab-wise Report, CSM Performance, Response Details, Testimonials. The report gives a summary in words, monthly feedback / quarterly NPS coverage with who's still due, NPS and rating trends, and breakdowns by CSM, designation and lab, each clicking through to the responses (parent labs) |
 | **Resources** | The team's common documents and training material, plus every module's docs/training links |
 | **Lab History** | Activity log of everything that happens to a lab |
-| **Health, churn, reports** | Manual Health checks, Lab Health (Sentiment) from check-ins, Financial Reports (MRR Breakdown, Churn Report with Lead-confirmed churn events) |
+| **Health, churn, reports** | Manual Health checks, Lab Health (Sentiment) from check-ins, Financial Reports (MRR Breakdown, Churn Report with Lead-confirmed churn events, Lab-wise MRR month by month with audit and Excel export) |
 
 **Not real yet:** Zoho Books sync (Collections simulates it), full Plan CRUD. Support & Tickets opens Flow, a separate tool.
 
@@ -104,6 +104,9 @@ tests in `tests/`, run against demo mode — first time: `npx playwright install
   what its CSM enters on Lab Details; invoices only record billing and never change MRR.
 - Churn and contraction are events in Financial Reports → Churn Report. A CSM's full churn is a request until a CSM Lead
   confirms it; then the lab is marked Churned and its MRR set to 0 (Reverse puts it back). Contractions never change MRR.
+  A Churned lab stays listed but isn't counted in any lab count (Total / Parent / Child / Active / Inactive, clients).
+- Financial Reports → Lab-wise MRR keeps one MRR figure per client per month (typed in INR or USD, converted at the ECB rate of the
+  day it's saved and stored with it, every change audited). It never changes the lab's MRR on Lab Details.
 - Purchasing a feature (Priced or Trial) is recorded on the Expansion tab (`feature_purchases`) — never in Collections,
   and it doesn't change MRR; "Lost after Purchase" adds the feature's charge to the Churn Report as a Contraction.
 - `labs.id` is the permanent internal key; `labs.lab_code` is the editable, user-facing "Lab ID".

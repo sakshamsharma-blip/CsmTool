@@ -1196,3 +1196,51 @@ table.col-user-sized td:has(> input, > button, > select, > label), table.col-use
 .rm-follow-sub{display:block; font-size:11px; color:var(--text-faint); margin-top:2px;}
 .rm-follow-grid{display:grid; grid-template-columns:1fr 140px; gap:10px; margin-top:10px; padding-left:26px;}
 .rm-error{color:var(--bad); font-size:12px; margin-top:10px;}
+
+/* Financial Reports → Lab-wise MRR (components/LabWiseMrr.jsx, Dec 16 2026) */
+.lwm-head{display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin:6px 0 12px;}
+.lwm-head > div:first-child{flex:1; min-width:0;}
+@media (max-width: 900px){ .lwm-head{flex-wrap:wrap;} }
+.lwm-title{font-size:17px; margin:0 0 3px;}
+.lwm-sub{font-size:12.5px; color:var(--text-dim);}
+.lwm-head-ctrl{display:flex; gap:8px; align-items:center; flex-wrap:wrap;}
+.lwm-compare{display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:12.5px; color:var(--text-dim); margin:4px 0 10px;}
+.lwm-seg{display:inline-flex; border:1px solid var(--border); border-radius:8px; overflow:hidden;}
+.lwm-seg button{border:none; background:var(--surface); color:var(--text-dim); padding:6px 12px; font:inherit; font-size:12px; font-weight:600; cursor:pointer;}
+.lwm-seg button + button{border-left:1px solid var(--border);}
+.lwm-seg button.on{background:var(--accent); color:#fff;}
+.lwm-tiles{grid-template-columns:repeat(5, minmax(0,1fr)); margin-bottom:16px;}
+.lwm-tiles .sval{font-size:20px;}
+.lwm-empty{padding:28px; text-align:center; color:var(--text-faint);}
+.lwm-table{font-size:12.5px;}
+.lwm-table th.sortable{cursor:pointer; user-select:none;}
+.lwm-table th.num, .lwm-table td.num{text-align:right;}
+.lwm-table .lwm-c1{left:0; min-width:84px; max-width:84px;}
+.lwm-table .lwm-c2{left:84px; min-width:210px; max-width:210px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.lwm-table .lwm-c3{left:294px; min-width:120px; max-width:120px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:inset -1px 0 0 var(--border);}
+.lwm-pill{margin-left:6px; font-size:10px; padding:2px 7px;}
+.lwm-cell{min-width:92px; white-space:nowrap; vertical-align:top;}
+.lwm-cellbox{display:flex; justify-content:flex-end; align-items:flex-start; gap:4px;}
+.lwm-inr{font-size:11px; color:var(--text-dim);}
+.lwm-avg{font-size:10.5px; color:var(--text-faint); margin-top:2px;}
+.lwm-missing{color:var(--text-faint); font-style:italic;}
+.lwm-future{background:var(--surface-2);}
+.lwm-ref{background:color-mix(in srgb, var(--accent) 7%, transparent);}
+.lwm-pencil{border:none; background:none; color:var(--text-faint); cursor:pointer; padding:0 2px; font-size:13px; line-height:1; opacity:.35;}
+.lwm-cell:hover .lwm-pencil, .lwm-pencil:focus{opacity:1; color:var(--accent);}
+.lwm-trend, .lwm-mini{font-weight:700; white-space:nowrap;}
+.lwm-mini{font-size:10.5px; margin-top:2px;}
+.lwm-up{color:var(--ok);} .lwm-down{color:var(--bad);} .lwm-same{color:var(--text-dim);}
+.modal-box:has(.lwm-edit){width:500px;}
+.lwm-amount input{min-width:0;}
+.lwm-edit-now{font-size:12.5px; color:var(--text-dim); background:var(--surface-2); border-radius:8px; padding:9px 11px; margin-bottom:12px; line-height:1.5;}
+.lwm-label{display:block; font-size:12px; font-weight:700; margin:10px 0 6px;}
+.lwm-amount{display:flex; align-items:center; gap:6px; margin-top:10px;}
+.lwm-amount span{font-weight:700; color:var(--text-dim);}
+.lwm-amount input{flex:1; font-size:15px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text);}
+.lwm-conv{font-size:12px; color:var(--text-dim); margin-top:6px; line-height:1.5;}
+.lwm-edit textarea{width:100%; box-sizing:border-box; border:1px solid var(--border); border-radius:8px; padding:8px 10px; font:inherit; font-size:13px; background:var(--surface); color:var(--text);}
+.lwm-history{list-style:none; margin:6px 0 0; padding:0; max-height:200px; overflow:auto; font-size:12px;}
+.lwm-history li{padding:6px 0; border-top:1px solid var(--border);}
+.lwm-history-meta{color:var(--text-faint); font-size:11px;}
+.link-btn{border:none; background:none; color:var(--accent); cursor:pointer; padding:0; font:inherit; font-size:12.5px; font-weight:600;}
