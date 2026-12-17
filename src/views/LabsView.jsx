@@ -75,6 +75,7 @@ const LAB_COLS = [
   { key: "city", label: "City", width: 140 }, { key: "state", label: "State", width: 140 }, { key: "country", label: "Country", width: 120 },
 ];
 const FROZEN = 5;
+const HIDE_TRANSFERRED = "__hideTransferred";
 const LAB_COL_DEFAULTS = Object.fromEntries(LAB_COLS.map((c) => [c.key, c.width]));
 
 export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, initialQuery }) {
@@ -88,8 +89,10 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
   const { isHead, scope, setScope, csmFilter, setCsmFilter, teamNames, scopeCsm } = useScopedCsm(viewer, "labs");
 
   const [expanded, setExpanded] = useState({});
-  const EMPTY_FILTERS = { csm: "", region: "", status: "", segment: "", country: "", state: "", city: "", labType: "", health: "" };
-  const [filters, setFilters] = useSessionState("labs.filters", EMPTY_FILTERS);
+  // The Status filter starts on "All except Transferred" (decision Dec 17 2026): transferred labs are hidden
+  // until the filter is changed to All Status or Transferred. Churned labs stay listed.
+  const EMPTY_FILTERS = { csm: "", region: "", status: HIDE_TRANSFERRED, segment: "", country: "", state: "", city: "", labType: "", health: "" };
+  const [filters, setFilters] = useSessionState("labs.filters.v2", EMPTY_FILTERS);
   // Populated from whatever States actually exist on labs today — not the full geography
   // dataset — so this only ever offers choices that will actually match something.
   const stateOptions = useMemo(() => [...new Set(labs.map((l) => l.state).filter((v) => v && v !== "—"))].sort(), [labs]);
@@ -131,7 +134,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
   // Ownership scoping (My Labs / Team View / previewed CSM) always applies first — same rule
   // for the table and the summary tiles above it — and the manual "All CSMs" dropdown filter
   // below narrows further from there for a Lead/Admin already in Team View.
-  const rows = useMemo(() => {
+  const { rows, hiddenTransferred } = useMemo(() => {
     let r = computeLabRollup(labs);
     if (scopeCsm) r = r.filter((row) => row.csm === scopeCsm || row.children.some((c) => c.csm === scopeCsm));
     const q = query.trim().toLowerCase();
@@ -150,7 +153,16 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
     }
     // "Churn pending" / "Transfer pending" = a churn or transfer waiting for a CSM Lead's confirmation (Churn Report).
     const statusOk = (x) => (filters.status === "__pending" ? !!x.churnPending : filters.status === "__tpending" ? !!x.transferPending : x.status === filters.status);
-    if (filters.status) r = r.filter((row) => statusOk(row) || row.children.some(statusOk));
+    let hidden = 0;
+    if (filters.status === HIDE_TRANSFERRED) {
+      const moved = (l) => l.status === "Transferred";
+      r = r.flatMap((row) => {
+        const kids = row.children.filter((c) => !moved(c));
+        hidden += row.children.length - kids.length;
+        if (moved(row) && kids.length === 0) { hidden += 1; return []; }
+        return [{ ...row, children: kids }];
+      });
+    } else if (filters.status) r = r.filter((row) => statusOk(row) || row.children.some(statusOk));
     if (filters.segment) r = r.filter((row) => segmentFor(toINR(row.mrr, row.region)).code === filters.segment);
     // Same rule as filterLabsByLabType: a child lab with no type of its own counts as its parent's.
     if (filters.labType) r = r.filter((row) => row.labType === filters.labType || row.children.some((c) => (c.labType || row.labType) === filters.labType));
@@ -162,7 +174,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
     const cmp = sortBy === "mrr-asc" ? (a, b) => mrrInr(a) - mrrInr(b)
       : sortBy === "name" ? (a, b) => a.name.localeCompare(b.name)
         : (a, b) => mrrInr(b) - mrrInr(a);
-    return [...r].sort(cmp).map((row) => ({ ...row, children: [...row.children].sort(cmp) }));
+    return { rows: [...r].sort(cmp).map((row) => ({ ...row, children: [...row.children].sort(cmp) })), hiddenTransferred: hidden };
   }, [labs, filters, query, scopeCsm, sortBy, visitsByLab]);
 
   const allRowsForTiles = useMemo(() => {
@@ -307,7 +319,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
           placeholder="All States"
         />
         <select value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}>
-          <option value="">All Status</option><option>Active</option><option>Inactive</option><option>At Risk</option><option>Churned</option><option value="__pending">Churn pending</option><option>Transferred</option><option value="__tpending">Transfer pending</option>
+          <option value={HIDE_TRANSFERRED}>All except Transferred</option><option value="">All Status</option><option>Active</option><option>Inactive</option><option>At Risk</option><option>Churned</option><option value="__pending">Churn pending</option><option>Transferred</option><option value="__tpending">Transfer pending</option>
         </select>
         <SearchSelect
           value={filters.city}
@@ -322,6 +334,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
           <option value="name">Lab name A → Z</option>
         </select>
         <ClearFilters active={!!query || JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS) || sortBy !== "mrr-desc"} onClear={() => { setFilters(EMPTY_FILTERS); setQuery(""); setSortBy("mrr-desc"); }} />
+        {hiddenTransferred > 0 && <span style={{ fontSize: 12, color: "var(--text-dim)", alignSelf: "center" }}>{hiddenTransferred} transferred lab{hiddenTransferred === 1 ? "" : "s"} hidden · <span className="clear" style={{ marginLeft: 0 }} onClick={() => setFilters((f) => ({ ...f, status: "" }))}>Show</span></span>}
         {colW.changed && <span className="clear" onClick={colW.reset} title="Put every column back to its default width">Reset column widths</span>}
       </div>
 

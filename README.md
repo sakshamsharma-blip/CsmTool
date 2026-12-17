@@ -107,7 +107,7 @@ tests in `tests/`, run against demo mode — first time: `npx playwright install
   A Churned lab stays listed but isn't counted in any lab count (Total / Parent / Child / Active / Inactive, clients).
 - A lab moved from CS to the Support team is a **Transfer** (Dec 2026, migration 0058), not a churn: same Lead confirmation, then the lab
   is Transferred and its MRR 0 from the transfer date, but it never counts as revenue lost. Contractions from the CS months are logged
-  separately. Transferred labs are listed but not counted, like churned ones.
+  separately. Transferred labs are not counted, like churned ones, and Total Labs hides them until its Status filter is changed.
 - Financial Reports → Lab-wise MRR keeps one MRR figure per client per month (typed in INR or USD, converted at the ECB rate of the
   day it's saved and stored with it, every change audited). It never changes the lab's MRR on Lab Details.
 - Purchasing a feature (Priced or Trial) is recorded on the Expansion tab (`feature_purchases`) — never in Collections,

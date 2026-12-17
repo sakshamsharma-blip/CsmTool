@@ -741,13 +741,24 @@ test("Transfer to Support: a CSM's transfer waits for a Lead; then the lab is Tr
   await page.locator(".drawer.show").getByRole("button", { name: "Confirm transfer" }).click();
   await expect(page.getByText(/Transfer confirmed/)).toBeVisible();
 
+  // The Lab-wise table's own Type filter: Transfer shows only transfer entries.
+  await page.getByLabel("Status").selectOption("");
+  await page.getByLabel("Type", { exact: true }).selectOption("Transferred");
+  await expect(page.locator(".churn-table tbody tr", { hasText: "Medcis Group" }).first()).toBeVisible();
+  await expect(page.locator(".churn-table tbody tr .status-pill", { hasText: /^(Churn|Contraction)$/ })).toHaveCount(0);
+  await page.getByLabel("Type", { exact: true }).selectOption("");
+
   // Never a churn: Churned Labs unchanged, its own tile counts it.
   await page.locator(".churn-subtabs .tabbtn", { hasText: "Overview" }).click();
   await expect(tileVal("Churned Labs")).toHaveText(churnedBefore);
   await expect(tileVal("Transferred to Support")).toHaveText("1");
 
-  // Listed with its pill and MRR 0, not counted.
+  // Hidden from Total Labs by default (Status = All except Transferred); shown again with "Show".
   await page.evaluate(() => { location.hash = "#/list"; });
+  await expect(page.locator("tr", { hasText: "Medcis Group" })).toHaveCount(0);
+  await expect(page.getByText(/1 transferred lab hidden/)).toBeVisible();
+  await page.locator(".filters .clear", { hasText: "Show" }).click();
+  // Listed with its pill and MRR 0, not counted.
   const row = page.locator("tr", { hasText: "Medcis Group" }).first();
   await expect(row.locator(".status-pill", { hasText: /^Transferred$/ })).toBeVisible();
   await expect(row.locator(".mrr-cell").first()).toContainText("$0");

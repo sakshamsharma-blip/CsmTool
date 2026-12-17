@@ -123,6 +123,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
   const [fLab, setFLab] = useSessionState("reports.churnLab", "");
   const [search, setSearch] = useSessionState("reports.churnSearch", "");
   const [fReason, setFReason] = useSessionState("reports.churnReason", "");
+  const [fRowType, setFRowType] = useSessionState("reports.churnRowType", ""); // the Lab-wise table's own Type filter
   const [pickedCsm, setPickedCsm] = useSessionState("reports.churnCsm", "");
 
   const [events, setEvents] = useState([]);
@@ -349,6 +350,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
           .filter((e) => !fStatus || e.confirmation === fStatus)
           .filter((e) => !fLab || e.labId === fLab)
           .filter((e) => !fReason || (e.reasonCategory || "Not set") === fReason)
+          .filter((e) => !fRowType || e.churnType === fRowType)
           .filter((e) => {
             if (!q) return true;
             const l = labsById[e.labId];
@@ -363,13 +365,16 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
             <div className="filters" style={{ alignItems: "center" }}>
               <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by lab name, ID, CSM, reason…" aria-label="Search churn entries" style={{ minWidth: 240 }} />
               <span style={{ minWidth: 220 }}><SearchSelect value={fLab} onChange={setFLab} options={labSelectOptions(scopedLabs)} emptyLabel="All labs" placeholder="All labs" /></span>
+              <select className="dash-select" value={fRowType} onChange={(e) => setFRowType(e.target.value)} aria-label="Type">
+                <option value="">All Types</option><option value="Churned">Churn</option><option value="Contraction">Contraction</option><option value="Transferred">Transfer</option>
+              </select>
               <select className="dash-select" value={fStatus} onChange={(e) => setFStatus(e.target.value)} aria-label="Status">
                 <option value="">All Status</option>{Object.entries(CONFIRMATION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
               <select className="dash-select" value={fReason} onChange={(e) => setFReason(e.target.value)} aria-label="Reason">
                 <option value="">All Reasons</option>{[...CHURN_REASONS, "Not set"].map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
-              <ClearFilters active={!!(search || fLab || fStatus || fReason)} onClear={() => { setSearch(""); setFLab(""); setFStatus(""); setFReason(""); }} />
+              <ClearFilters active={!!(search || fLab || fStatus || fReason || fRowType)} onClear={() => { setSearch(""); setFLab(""); setFStatus(""); setFReason(""); setFRowType(""); }} />
               <button className="btn btn-ghost" style={{ marginLeft: "auto" }} onClick={csv}>⬇ Export</button>
             </div>
             {fStatus === "pending" && <div className="info-banner">Showing every churn waiting for confirmation, whatever its date.{isLead ? " Open one to confirm or reject it." : ""}</div>}

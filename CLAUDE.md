@@ -108,7 +108,7 @@ with the same context and follows the same rules. Read it fully before making ch
     MRR Impact, Recovered MRR, Churn Rate = labs churned ÷ labs at the period start, Contraction Rate = contraction MRR ÷ MRR at
     the start via `openingMrrINR` from `lib/kpi.js`, Pending Confirmation — each vs the Compare With year; yearly and quarter-wise
     bar charts that click through; "What is Churn & Contraction?"; quick insights; latest entries), **Lab-wise Churn &
-    Contraction** (every entry, search / lab / status / reason filters, CSV export, row → drawer, lab name → that lab's timeline),
+    Contraction** (every entry, search / lab / type / status / reason filters — the Type filter narrows only this table, Event Type above narrows the whole report, CSV export, row → drawer, lab name → that lab's timeline),
     **CSM Performance** (per CSM vs the compare year, a **Total** row with labs counted once and a **% of Total Loss** column = the CSM's
     total loss ÷ the team's — Dec 17 2026; click for month-wise, by-year, reasons and entries), **Reason Analysis**
     (donut + ranked table, click → its labs; contraction by category), **Historical Trends** (24 months, quarterly year vs year,
@@ -339,6 +339,9 @@ with the same context and follows the same rules. Read it fully before making ch
   for Domestic or ROW also shows "All regions" resources.
 - **Total Labs**: default sort MRR high → low (in INR); columns Lab ID, Lab Name, Type, CSM Name, MRR, MRR %, Segment, Credit Days (Dec 11 2026),
   Region, Lab Type, Status, Health, Lab Health (Sentiment), City, State, Country; the first columns stay frozen when scrolling sideways.
+  **The Status filter starts on "All except Transferred"** (decision Dec 17 2026; session key `labs.filters.v2`): transferred labs (and transferred
+  child labs) are hidden from the list until Status is set to All Status / Transferred; a "N transferred labs hidden · Show" line says so; Clear
+  filters goes back to hiding them. Churned labs stay listed. Lab-wise MRR (Financial Reports) still lists transferred clients.
   **Every column can be resized** by dragging its header edge (Nov 26 2026; double-click = default, "Reset column widths" next to Clear all;
   `lib/useColumnWidths.js` + `components/ColResizer.jsx`, remembered per signed-in person in that browser's localStorage); Lab Name starts at 280px. Total Labs keeps this React
   version (`.col-sized`); every OTHER table gets resizable columns automatically:
