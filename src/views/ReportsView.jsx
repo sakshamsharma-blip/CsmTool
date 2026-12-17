@@ -6,7 +6,7 @@ import ChurnReport from "../components/ChurnReport";
 import LabWiseMrr from "../components/LabWiseMrr";
 import { filterLabsByLabType } from "../lib/labs";
 import { useScopedCsm } from "../lib/useScopedCsm";
-import { computeLabRollup, labCounts, isChurnedLab } from "../lib/labRollup";
+import { computeLabRollup, labCounts, isOutOfBook } from "../lib/labRollup";
 import ScopeToggle from "../components/ScopeToggle";
 import FxRate from "../components/FxRate";
 import SearchSelect from "../components/SearchSelect";
@@ -64,7 +64,7 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
       const k = keyOf(r);
       const g = (groups[k] = groups[k] || { key: k, clients: 0, labs: 0, mrr: 0 });
       // Churned labs aren't counted (decision Dec 16 2026); their MRR is 0 anyway.
-      g.clients += isChurnedLab(r) ? 0 : 1; g.labs += labCounts([r]).total; g.mrr += toINR(r.mrr, r.region);
+      g.clients += isOutOfBook(r) ? 0 : 1; g.labs += labCounts([r]).total; g.mrr += toINR(r.mrr, r.region);
     });
     const total = Object.values(groups).reduce((sum, g) => sum + g.mrr, 0);
     return Object.values(groups).map((g) => ({ ...g, pct: total ? g.mrr / total : 0 })).sort((a, b) => b.mrr - a.mrr);
@@ -97,7 +97,7 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
     breakdownLabs.forEach((l) => {
       const seg = segmentFor(toINR(l.mrr, l.region)).code;
       if (!countGrid[seg] || !(l.csm in countGrid[seg])) return;
-      if (!isChurnedLab(l)) countGrid[seg][l.csm] += 1;
+      if (!isOutOfBook(l)) countGrid[seg][l.csm] += 1;
     });
     const countColTotals = {};
     cols.forEach((c) => { countColTotals[c] = SEGMENTS.reduce((s, seg) => s + (countGrid[seg][c] || 0), 0); });

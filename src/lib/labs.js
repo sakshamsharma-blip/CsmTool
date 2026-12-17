@@ -22,10 +22,13 @@ export async function fetchLabs(idByName) {
     supabase.from("labs").select("*"),
     // Labs with a churn waiting for a CSM Lead (migration 0056) — the amber "Churn pending" mark. Before 0056 this
     // query fails (no confirmation column), and nothing is pending.
-    supabase.from("churn_log").select("lab_id").eq("churn_type", "Churned").eq("confirmation", "pending"),
+    // Transfers to Support (0058) wait the same way — "Transfer pending".
+    supabase.from("churn_log").select("lab_id,churn_type").in("churn_type", ["Churned", "Transferred"]).eq("confirmation", "pending"),
   ]);
   if (error) throw error;
-  const pending = new Set(pendingRes.error ? [] : (pendingRes.data || []).map((r) => r.lab_id));
+  const pendingRows = pendingRes.error ? [] : pendingRes.data || [];
+  const pending = new Set(pendingRows.filter((r) => r.churn_type === "Churned").map((r) => r.lab_id));
+  const transferPending = new Set(pendingRows.filter((r) => r.churn_type === "Transferred").map((r) => r.lab_id));
   const nameById = {};
   Object.entries(idByName).forEach(([name, id]) => { nameById[id] = name; });
   return data.map((l) => ({
@@ -46,6 +49,7 @@ export async function fetchLabs(idByName) {
     mrr: Number(l.mrr) || 0,
     status: l.status,
     churnPending: pending.has(l.id),
+    transferPending: transferPending.has(l.id),
     creditDays: l.credit_days != null ? String(l.credit_days) : "30",
     billingType: l.billing_type || "Fixed",
     paymentCycle: l.payment_cycle || "Monthly",
@@ -151,8 +155,8 @@ export async function updateLabMRR(labId, newMrr, region, source = "invoice") {
   if (region) recordMrrSnapshot(labId, newMrr, region, source).catch((err) => console.error(err));
 }
 
-// Plain status changes (Active/Inactive/At Risk). Churned is never set from here by a person: it comes from a churn
-// confirmed by a CSM Lead (src/lib/churn.js), which also sets MRR to 0.
+// Plain status changes (Active/Inactive/At Risk). Churned / Transferred are never set from here by a person: they come from
+// a churn or transfer confirmed by a CSM Lead (src/lib/churn.js), which also sets MRR to 0.
 export async function updateLabStatus(labId, status) {
   const { error } = await supabase.from("labs").update({ status }).eq("id", labId);
   if (error) throw error;

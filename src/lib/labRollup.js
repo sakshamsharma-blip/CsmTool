@@ -28,12 +28,15 @@ export function computeLabRollup(labs) {
 // Lab COUNTS leave churned labs out (decision Dec 16 2026): a Churned lab stays listed with its pill, but isn't counted in
 // Total / Parent / Child / Active / Inactive, clients or labs anywhere. MRR needs no rule (a confirmed churn sets it to 0).
 export const isChurnedLab = (l) => l?.status === "Churned";
-export const countedLabs = (labs) => labs.filter((l) => !isChurnedLab(l));
+// Transferred to Support (decision Dec 17 2026) is left out of counts the same way — the lab has left the CS book.
+export const isTransferredLab = (l) => l?.status === "Transferred";
+export const isOutOfBook = (l) => isChurnedLab(l) || isTransferredLab(l);
+export const countedLabs = (labs) => labs.filter((l) => !isOutOfBook(l));
 // Counts for rollup rows: parents = clients not churned, children = child labs not churned (a churned parent's live child
 // still counts as a lab).
 export function labCounts(rows) {
-  const parents = rows.filter((r) => !isChurnedLab(r)).length;
-  const children = rows.reduce((s, r) => s + r.children.filter((c) => !isChurnedLab(c)).length, 0);
+  const parents = rows.filter((r) => !isOutOfBook(r)).length;
+  const children = rows.reduce((s, r) => s + r.children.filter((c) => !isOutOfBook(c)).length, 0);
   return { parents, children, total: parents + children };
 }
 

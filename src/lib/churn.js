@@ -15,8 +15,22 @@ import { todayISO } from "./dates";
 //    MRR adds up every event.
 // The database trigger in 0056 enforces the Lead-only steps.
 
-export const CHURN_TYPES = ["Churned", "Contraction"];
-export const churnTypeLabel = (t) => (t === "Churned" ? "Churn" : "Contraction");
+export const CHURN_TYPES = ["Churned", "Contraction", "Transferred"];
+export const churnTypeLabel = (t) => (t === "Churned" ? "Churn" : t === "Transferred" ? "Transfer" : "Contraction");
+// Transferred to Support (decision Dec 17 2026, migration 0058): a lab moved from the CS team to the Support team. Stored here
+// as a third kind of entry, but it is NOT revenue lost — its MRR impact is always 0, so no churn / contraction total counts it.
+// Like a full churn it is a request from a CSM until a Lead confirms it; confirmed, the lab becomes Transferred and its MRR 0
+// from the transfer date. Contractions from the months CS managed the lab are logged as Contractions, as usual.
+// Churned and Transferred both take the whole lab out of the CS book: `isExit`.
+export const isExit = (t) => t === "Churned" || t === "Transferred";
+export const TRANSFER_TEAMS = ["Support"];
+// The toast after adding an entry (Churn Report and the lab page).
+export function savedMessage(type, isLead) {
+  if (type === "Contraction") return "Contraction logged.";
+  const noun = type === "Transferred" ? "Transfer" : "Churn";
+  return isLead ? `${noun} logged — the lab is now ${type} and its MRR 0.` : `${noun} requested — a CSM Lead will confirm it.`;
+}
+const EXIT_STATUS = { Churned: "Churned", Transferred: "Transferred" };
 
 export const CHURN_CATEGORIES = [
   "Full Lab", "Inventory Module", "User Login / License", "Sub Center / Branch", "PACS Module", "Smart Report",
@@ -153,42 +167,62 @@ function activity(labId, entry) {
 const symOf = (lab) => (lab?.region === "ROW" ? "$" : "₹");
 const money = (lab, n) => `${symOf(lab)}${(Number(n) || 0).toLocaleString("en-IN")}`;
 
-// Puts a confirmed churn into effect on the lab: status Churned and MRR 0. Remembers the status it had, for Reverse.
+// The lab's MRR history gets a 0 dated at the start of the transfer day (IST), so every report reading MRR at a past date
+// (Retention KPI, Churn Report rates) sees the lab's full MRR before the transfer and 0 from it.
+const transferStamp = (date) => `${date}T00:00:00+05:30`;
+
+// Puts a confirmed churn or transfer into effect on the lab: status Churned / Transferred and MRR 0. Remembers the status it
+// had, for Reverse.
 async function applyChurnToLab(event, lab, actorId) {
-  const prevStatus = lab?.status && lab.status !== "Churned" ? lab.status : event.prevStatus || "Active";
+  const status = EXIT_STATUS[event.churnType] || "Churned";
+  const prevStatus = lab?.status && !EXIT_STATUS[lab.status] ? lab.status : event.prevStatus || "Active";
   if (SUPABASE_CONFIGURED) {
-    await updateLabStatus(event.labId, "Churned");
-    await updateLabMRR(event.labId, 0, lab?.region, "churn");
-    activity(event.labId, { kind: "MRR Updated", title: `MRR set to ${money(lab, 0)}`, meta: `Churn confirmed (was ${money(lab, lab?.mrr)})`, csmId: actorId });
+    await updateLabStatus(event.labId, status);
+    await updateLabMRR(event.labId, 0, lab?.region, status === "Transferred" ? "transfer" : "churn");
+    if (status === "Transferred" && lab?.region) {
+      const { error } = await supabase.from("mrr_snapshot").insert({ lab_id: event.labId, mrr: 0, region: lab.region, source: "transfer", logged_at: transferStamp(event.effectiveDate) });
+      if (error) console.error(error);
+    }
+    activity(event.labId, { kind: "MRR Updated", title: `MRR set to ${money(lab, 0)}`, meta: `${status === "Transferred" ? "Transfer to Support" : "Churn"} confirmed (was ${money(lab, lab?.mrr)})`, csmId: actorId });
   }
-  return { prevStatus, patch: { status: "Churned", mrr: 0, churnPending: false } };
+  return { prevStatus, patch: { status, mrr: 0, churnPending: false, transferPending: false } };
 }
 
 function rowFromForm(f) {
   const prev = num(f.previousMrr) ?? 0;
-  const cur = f.churnType === "Churned" ? 0 : num(f.currentMrr) ?? 0;
+  const transfer = f.churnType === "Transferred";
+  const cur = isExit(f.churnType) ? 0 : num(f.currentMrr) ?? 0;
   return {
     churn_type: f.churnType,
     churn_month: f.effectiveDate,
     previous_mrr: prev,
     current_mrr: cur,
-    mrr_lost: Math.max(0, prev - cur),
-    category: f.churnType === "Churned" ? "Full Lab" : f.category || null,
-    reason_category: f.reasonCategory || null,
+    // A transfer is not revenue lost (database check in 0058).
+    mrr_lost: transfer ? 0 : Math.max(0, prev - cur),
+    category: f.churnType === "Churned" ? "Full Lab" : transfer ? f.category || TRANSFER_TEAMS[0] : f.category || null,
+    reason_category: transfer ? null : f.reasonCategory || null,
     explanation: (f.explanation || "").trim() || null,
-    recovery_status: f.recoveryStatus || null,
-    recovery_mrr: num(f.recoveryMrr),
-    expected_recovery_date: f.expectedRecoveryDate || null,
-    recovery_remarks: (f.recoveryRemarks || "").trim() || null,
+    recovery_status: transfer ? null : f.recoveryStatus || null,
+    recovery_mrr: transfer ? null : num(f.recoveryMrr),
+    expected_recovery_date: transfer ? null : f.expectedRecoveryDate || null,
+    recovery_remarks: transfer ? null : (f.recoveryRemarks || "").trim() || null,
   };
 }
+
+// Lab History wording for each step, by entry type.
+const WORDS = {
+  Churned: { requested: "Churn Requested", done: "Lab Churned", rejected: "Churn Rejected", reversed: "Churn Reversed", noun: "Churn", lab: "Lab churned", status: "Churned" },
+  Transferred: { requested: "Transfer Requested", done: "Lab Transferred", rejected: "Transfer Rejected", reversed: "Transfer Reversed", noun: "Transfer", lab: "Lab transferred to Support", status: "Transferred" },
+};
+const wordsOf = (t) => WORDS[t] || WORDS.Churned;
 
 // Adds an event from the Add Churn / Contraction form. `childIds` = child labs to churn along with a parent (only when
 // the person said yes). Returns { events, patches } — `patches` = { labId: patch } for the screen's lab list.
 export async function addChurnEvent(form, { labsById, idByName, actorId, isLead }) {
   const lab = labsById[form.labId];
   const csmId = idByName?.[lab?.csm] || null;
-  const churn = form.churnType === "Churned";
+  const churn = isExit(form.churnType); // a full churn or a transfer: both need a Lead's confirmation
+  const w = wordsOf(form.churnType);
   const confirmation = churn && !isLead ? "pending" : "confirmed";
   const base = {
     ...rowFromForm(form), lab_id: form.labId, csm_id: csmId, due_amount: Number(form.dueAmount) || 0,
@@ -199,35 +233,42 @@ export async function addChurnEvent(form, { labsById, idByName, actorId, isLead 
   const patches = {};
   const main = await insertRow(base);
   events.push(main);
-  recordChange(main, "Created", churn ? (confirmation === "pending" ? "Churn requested" : "Churn logged and confirmed") : "Contraction logged", null, actorId);
+  recordChange(main, "Created", churn ? (confirmation === "pending" ? `${w.noun} requested` : `${w.noun} logged and confirmed`) : "Contraction logged", null, actorId);
 
   const children = churn ? (form.childIds || []).map((id) => labsById[id]).filter(Boolean) : [];
   for (const c of children) {
     const ev = await insertRow({
-      ...base, lab_id: c.id, csm_id: idByName?.[c.csm] || csmId, previous_mrr: Number(c.mrr) || 0, current_mrr: 0, mrr_lost: Number(c.mrr) || 0,
+      ...base, lab_id: c.id, csm_id: idByName?.[c.csm] || csmId, previous_mrr: Number(c.mrr) || 0, current_mrr: 0,
+      mrr_lost: form.churnType === "Transferred" ? 0 : Number(c.mrr) || 0,
       due_amount: 0, parent_event_id: main.id, recovery_mrr: null,
     });
     events.push(ev);
-    recordChange(ev, "Created", `Churned with ${lab?.name || "its parent"}`, null, actorId);
+    recordChange(ev, "Created", `${form.churnType === "Transferred" ? "Transferred" : "Churned"} with ${lab?.name || "its parent"}`, null, actorId);
   }
 
   for (const ev of events) {
     const l = labsById[ev.labId];
-    const what = `${money(l, ev.mrrLost)} MRR${ev.reasonCategory ? ` · ${ev.reasonCategory}` : ""}`;
+    const what = ev.churnType === "Transferred"
+      ? `to ${ev.category || "Support"} on ${ev.effectiveDate} · MRR at transfer ${money(l, ev.previousMrr)}`
+      : `${money(l, ev.mrrLost)} MRR${ev.reasonCategory ? ` · ${ev.reasonCategory}` : ""}`;
     if (!churn) {
       activity(ev.labId, { kind: "Contraction Logged", title: `Contraction — ${ev.category || "Other"}: ${what}`, meta: churnWhy(ev), csmId: actorId });
     } else if (confirmation === "pending") {
-      patches[ev.labId] = { churnPending: true };
-      activity(ev.labId, { kind: "Churn Requested", title: `Churn requested — ${what}`, meta: `Waiting for a CSM Lead to confirm. ${churnWhy(ev)}`, csmId: actorId });
+      patches[ev.labId] = pendingPatch(ev.churnType);
+      activity(ev.labId, { kind: w.requested, title: `${w.noun} requested — ${what}`, meta: `Waiting for a CSM Lead to confirm. ${churnWhy(ev)}`, csmId: actorId });
     } else {
       const { prevStatus, patch } = await applyChurnToLab(ev, l, actorId);
       await updateRow(ev.id, { prev_status: prevStatus });
       patches[ev.labId] = patch;
-      activity(ev.labId, { kind: "Lab Churned", title: `Lab churned — ${what}`, meta: churnWhy(ev), csmId: actorId });
+      activity(ev.labId, { kind: w.done, title: `${w.lab} — ${what}`, meta: churnWhy(ev), csmId: actorId });
     }
   }
   return { events, patches };
 }
+
+// The lab-list flag for an entry waiting for a Lead ("Churn pending" / "Transfer pending").
+const pendingPatch = (t) => (t === "Transferred" ? { transferPending: true } : { churnPending: true });
+const clearPending = { churnPending: false, transferPending: false };
 
 const EDIT_FIELDS = {
   churn_type: "Type", churn_month: "Effective date", previous_mrr: "Previous MRR", current_mrr: "Current MRR", mrr_lost: "MRR impact",
@@ -250,21 +291,26 @@ export async function updateChurnEvent(event, form, { labsById, actorId, isLead 
     if (String(before ?? "") !== String(after ?? "")) changes[EDIT_FIELDS[k]] = [before, after];
   });
   const patches = {};
-  const becameChurn = event.churnType !== "Churned" && form.churnType === "Churned";
-  const becameContraction = event.churnType === "Churned" && form.churnType !== "Churned";
-  if (becameContraction && event.confirmation === "confirmed") throw new Error("This churn is confirmed — reverse it first, then log the contraction.");
+  // A confirmed churn / transfer can't change type (the lab already moved); reverse it first.
+  if (isExit(event.churnType) && event.confirmation === "confirmed" && form.churnType !== event.churnType) {
+    throw new Error(`This ${churnTypeLabel(event.churnType).toLowerCase()} is confirmed — reverse it first, then log the new entry.`);
+  }
+  const becameChurn = !isExit(event.churnType) && isExit(form.churnType);
+  const becameContraction = isExit(event.churnType) && !isExit(form.churnType);
   if (becameChurn) {
     row.confirmation = isLead ? "confirmed" : "pending";
     if (isLead) { row.confirmed_by = actorId || null; row.confirmed_at = new Date().toISOString(); }
   }
-  if (becameContraction) { row.confirmation = "confirmed"; patches[event.labId] = { churnPending: false }; }
+  if (becameContraction) { row.confirmation = "confirmed"; patches[event.labId] = clearPending; }
+  // A pending churn turned into a pending transfer (or back): the lab's pending flag follows.
+  if (!becameChurn && !becameContraction && event.confirmation === "pending" && form.churnType !== event.churnType) patches[event.labId] = { ...clearPending, ...pendingPatch(form.churnType) };
   let updated = await updateRow(event.id, row);
   const lab = labsById[event.labId];
   if (becameChurn && row.confirmation === "confirmed") {
     const { prevStatus, patch } = await applyChurnToLab(updated, lab, actorId);
     updated = await updateRow(event.id, { prev_status: prevStatus });
     patches[event.labId] = patch;
-  } else if (becameChurn) patches[event.labId] = { churnPending: true };
+  } else if (becameChurn) patches[event.labId] = pendingPatch(form.churnType);
   const list = Object.entries(changes).map(([k, [a, b]]) => `${k}: ${a ?? "—"} → ${b ?? "—"}`).join("; ");
   if (list) {
     recordChange(updated, "Edited", null, changes, actorId);
@@ -283,7 +329,9 @@ export async function confirmChurn(event, { events, labsById, actorId }) {
     await updateRow(ev.id, { confirmation: "confirmed", confirmed_by: actorId || null, confirmed_at: new Date().toISOString(), prev_status: prevStatus });
     patches[ev.labId] = patch;
     recordChange(ev, "Confirmed", null, null, actorId);
-    activity(ev.labId, { kind: "Lab Churned", title: `Churn confirmed — ${money(lab, ev.mrrLost)} MRR`, meta: `Status → Churned, MRR → ${money(lab, 0)}. ${churnWhy(ev)}`, csmId: actorId });
+    const w = wordsOf(ev.churnType);
+    activity(ev.labId, { kind: w.done, title: ev.churnType === "Transferred" ? `Transfer to ${ev.category || "Support"} confirmed — MRR at transfer ${money(lab, ev.previousMrr)}` : `Churn confirmed — ${money(lab, ev.mrrLost)} MRR`,
+      meta: `Status → ${w.status}, MRR → ${money(lab, 0)}. ${churnWhy(ev)}`, csmId: actorId });
   }
   return { patches };
 }
@@ -293,9 +341,10 @@ export async function rejectChurn(event, reason, { events, actorId }) {
   const patches = {};
   for (const ev of group) {
     await updateRow(ev.id, { confirmation: "rejected", reject_reason: reason, confirmed_by: actorId || null, confirmed_at: new Date().toISOString() });
-    patches[ev.labId] = { churnPending: false };
+    patches[ev.labId] = clearPending;
     recordChange(ev, "Rejected", reason, null, actorId);
-    activity(ev.labId, { kind: "Churn Rejected", title: "Churn request rejected", meta: reason, csmId: actorId });
+    const w = wordsOf(ev.churnType);
+    activity(ev.labId, { kind: w.rejected, title: `${w.noun} request rejected`, meta: reason, csmId: actorId });
   }
   return { patches };
 }
@@ -308,22 +357,29 @@ export async function reverseChurn(event, note, { events, labsById, actorId }) {
     const lab = labsById[ev.labId];
     const status = ev.prevStatus || "Active";
     const mrr = ev.previousMrr ?? ev.mrrLost ?? 0;
+    const transfer = ev.churnType === "Transferred";
     if (SUPABASE_CONFIGURED) {
       await updateLabStatus(ev.labId, status);
-      await updateLabMRR(ev.labId, mrr, lab?.region, "churn");
+      await updateLabMRR(ev.labId, mrr, lab?.region, transfer ? "transfer" : "churn");
+      // The 0 dated at the transfer day goes too, so the lab's MRR history reads as if it never left.
+      if (transfer) {
+        const { error } = await supabase.from("mrr_snapshot").delete().eq("lab_id", ev.labId).eq("source", "transfer").eq("logged_at", transferStamp(ev.effectiveDate));
+        if (error) console.error(error);
+      }
     }
     await updateRow(ev.id, { confirmation: "reversed" });
-    patches[ev.labId] = { status, mrr, churnPending: false };
+    patches[ev.labId] = { status, mrr, ...clearPending };
     recordChange(ev, "Reversed", note, null, actorId);
-    activity(ev.labId, { kind: "Churn Reversed", title: "Churn reversed", meta: `Status → ${status}, MRR → ${money(lab, mrr)}${note ? `. ${note}` : ""}`, csmId: actorId });
+    const w = wordsOf(ev.churnType);
+    activity(ev.labId, { kind: w.reversed, title: `${w.noun} reversed`, meta: `Status → ${status}, MRR → ${money(lab, mrr)}${note ? `. ${note}` : ""}`, csmId: actorId });
   }
   return { patches };
 }
 
-// Deletes an entry (a confirmed churn must be reversed first). A pending churn's child-lab entries go with it.
+// Deletes an entry (a confirmed churn / transfer must be reversed first). A pending one's child-lab entries go with it.
 export async function deleteChurnEvent(event, { events, actorId }) {
-  if (event.churnType === "Churned" && event.confirmation === "confirmed") throw new Error("Reverse this churn before deleting it.");
-  const group = [event, ...events.filter((e) => e.parentEventId === event.id && !(e.churnType === "Churned" && e.confirmation === "confirmed"))];
+  if (isExit(event.churnType) && event.confirmation === "confirmed") throw new Error(`Reverse this ${churnTypeLabel(event.churnType).toLowerCase()} before deleting it.`);
+  const group = [event, ...events.filter((e) => e.parentEventId === event.id && !(isExit(e.churnType) && e.confirmation === "confirmed"))];
   const patches = {};
   for (const ev of group) {
     if (!SUPABASE_CONFIGURED) demoRows = (demoRows || []).filter((r) => r.id !== ev.id);
@@ -332,7 +388,7 @@ export async function deleteChurnEvent(event, { events, actorId }) {
       if (error) throw error;
       if (!data || !data.length) throw new Error("The entry wasn't deleted — you may not have access to this lab.");
     }
-    if (ev.confirmation === "pending") patches[ev.labId] = { churnPending: false };
+    if (ev.confirmation === "pending") patches[ev.labId] = clearPending;
     activity(ev.labId, { kind: "Churn Updated", title: `${churnTypeLabel(ev.churnType)} entry deleted`, meta: `${ev.effectiveDate} · ${churnWhy(ev)}`, csmId: actorId });
   }
   return { patches };
@@ -373,6 +429,22 @@ export function churnTotals(events, labsById) {
     recoveredCount: recovered.length,
     pending: events.filter((e) => e.confirmation === "pending" && !e.parentEventId).length,
   };
+}
+
+// Confirmed transfers to Support (never part of the loss totals above): labs moved and their MRR at the transfer, in INR.
+export function transferTotals(events, labsById) {
+  const list = events.filter((e) => isCounted(e) && e.churnType === "Transferred");
+  return {
+    labs: new Set(list.map((e) => e.labId)).size, events: list.length,
+    mrr: list.reduce((s, e) => s + toINR(e.previousMrr || 0, labsById[e.labId]?.region), 0),
+  };
+}
+
+// The date each confirmed-transferred lab moved to Support ({ labId: "YYYY-MM-DD" }).
+export function transferDates(events) {
+  const out = {};
+  events.filter((e) => e.churnType === "Transferred" && e.confirmation === "confirmed").forEach((e) => { out[e.labId] = e.effectiveDate; });
+  return out;
 }
 
 export const inPeriod = (e, start, end) => e.effectiveDate >= start && e.effectiveDate <= end;

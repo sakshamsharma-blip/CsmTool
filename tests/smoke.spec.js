@@ -697,3 +697,91 @@ test("Churn Report: a CSM can only pick their own labs", async ({ page }) => {
   await drawer.locator(".ss-input").fill("Medcis");
   await expect(page.getByRole("option", { name: /Medcis Group/ })).toBeVisible();
 });
+
+test("Transfer to Support: a CSM's transfer waits for a Lead; then the lab is Transferred, MRR 0, not counted, and never a churn", async ({ page }) => {
+  const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const tileVal = (label) => page.locator(".churn-tile", { has: page.locator(".slabel", { hasText: new RegExp(`^${label}$`) }) }).locator(".sval");
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  const churnedBefore = await tileVal("Churned Labs").innerText();
+  await expect(tileVal("Transferred to Support")).toHaveText("0");
+
+  // A plain CSM asks for the transfer.
+  await page.locator(".csm-switcher").selectOption("Suraj Todkar");
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.getByRole("button", { name: "+ Add Churn / Contraction / Transfer" }).click();
+  const drawer = page.locator(".drawer.show");
+  await drawer.getByRole("radio", { name: /Transfer/ }).click();
+  await drawer.locator(".ss-input").click();
+  await drawer.locator(".ss-input").fill("Medcis");
+  await page.getByRole("option", { name: /Medcis Group/ }).click();
+  await expect(drawer.getByLabel("Transferred To")).toHaveValue("Support team");
+  await expect(drawer.getByLabel("MRR Impact")).toHaveValue("0 — not a loss");
+  await expect(drawer.getByLabel("Reason")).toHaveCount(0); // no reason or recovery for a transfer
+  await drawer.getByLabel("Effective Date").fill(daysAgo(10));
+  await drawer.getByRole("button", { name: "Request Transfer" }).click();
+  await expect(drawer.getByRole("alert")).toContainText("note about the transfer");
+  await drawer.getByLabel("Detailed Explanation").fill("Handed over to the Support team after the account review.");
+  await drawer.getByRole("button", { name: "Request Transfer" }).click();
+  await expect(page.getByText(/Transfer requested/)).toBeVisible();
+  await page.evaluate(() => { location.hash = "#/list"; });
+  await expect(page.locator("tr", { hasText: "Medcis Group" }).first().getByText("Transfer pending")).toBeVisible();
+
+  // A Lead confirms it.
+  await page.locator(".csm-switcher").selectOption("Rahul Barge");
+  await page.evaluate(() => { location.hash = "#/list"; });
+  const tile = (label) => page.locator(".tile", { has: page.locator(".tlabel", { hasText: new RegExp(`^${label}$`) }) }).locator(".tval");
+  const total = Number(await tile("Total Labs").innerText());
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.locator(".churn-subtabs .tabbtn", { hasText: "Lab-wise" }).click();
+  await page.getByLabel("Status").selectOption("pending");
+  await page.locator(".churn-table tbody tr", { hasText: "Medcis Group" }).first().click();
+  await page.locator(".drawer.show").getByRole("button", { name: "Confirm transfer" }).click();
+  await expect(page.getByText(/Transfer confirmed/)).toBeVisible();
+
+  // Never a churn: Churned Labs unchanged, its own tile counts it.
+  await page.locator(".churn-subtabs .tabbtn", { hasText: "Overview" }).click();
+  await expect(tileVal("Churned Labs")).toHaveText(churnedBefore);
+  await expect(tileVal("Transferred to Support")).toHaveText("1");
+
+  // Listed with its pill and MRR 0, not counted.
+  await page.evaluate(() => { location.hash = "#/list"; });
+  const row = page.locator("tr", { hasText: "Medcis Group" }).first();
+  await expect(row.locator(".status-pill", { hasText: /^Transferred$/ })).toBeVisible();
+  await expect(row.locator(".mrr-cell").first()).toContainText("$0");
+  await expect(tile("Total Labs")).toHaveText(String(total - 1));
+
+  // A contraction on it must be dated within the months CS managed it.
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.getByRole("button", { name: "+ Add Churn / Contraction / Transfer" }).click();
+  await drawer.getByRole("radio", { name: /Contraction/ }).click();
+  await drawer.locator(".ss-input").click();
+  await drawer.locator(".ss-input").fill("Medcis");
+  await page.getByRole("option", { name: /Medcis Group/ }).click();
+  await drawer.getByLabel("Event Category").selectOption("Discount Offer");
+  await drawer.getByLabel("Previous MRR").fill("40000");
+  await drawer.getByLabel("Current MRR").fill("35000");
+  await drawer.getByLabel("Reason").selectOption("Pricing / Budget");
+  await drawer.getByLabel("Detailed Explanation").fill("x".repeat(1000)); // up to 1,000 characters
+  await expect(drawer.getByText("1000/1000")).toBeVisible();
+  await drawer.getByLabel("Effective Date").fill(daysAgo(0));
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await expect(drawer.getByRole("alert")).toContainText("moved to Support");
+  await drawer.getByLabel("Effective Date").fill(daysAgo(20));
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText(/Contraction logged/)).toBeVisible();
+});
+
+test("Churn Report → CSM Performance: a Total row and each CSM's % of the total loss", async ({ page }) => {
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.locator(".churn-subtabs .tabbtn", { hasText: "CSM Performance" }).click();
+  await expect(page.locator("th", { hasText: "% of Total Loss" })).toBeVisible();
+  const total = page.locator("tr.churn-total-row");
+  await expect(total).toBeVisible();
+  await expect(total.locator("td").first()).toHaveText("Total");
+  await expect(total.locator("td").nth(6)).toHaveText("100%");
+});

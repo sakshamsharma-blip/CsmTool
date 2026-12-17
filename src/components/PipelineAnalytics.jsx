@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useSessionState } from "../lib/useSessionState";
 import { useChartTooltip } from "../lib/useChartTooltip";
 import { useScopedCsm } from "../lib/useScopedCsm";
-import { clientGroups, isChurnedLab, countedLabs } from "../lib/labRollup";
+import { clientGroups, isOutOfBook, countedLabs } from "../lib/labRollup";
 import { filterLabsByLabType } from "../lib/labs";
 import { labSelectOptions } from "../lib/selectOptions";
 import { GRANULARITIES, periodsFor, periodContaining, previousPeriod, isFuture } from "../lib/periods";
@@ -83,7 +83,7 @@ export default function PipelineAnalytics({ pipeline, page, labs: allLabs, viewe
   const comparedNote = compared.count ? `On ${compared.count} of ${compared.of} client${compared.of === 1 ? "" : "s"} with both periods` : "No client has both periods";
   // Churned labs aren't counted (decision Dec 16 2026).
   const totalLabs = groups.reduce((s, g) => s + countedLabs(g.labs).length, 0);
-  const clientCount = groups.filter((g) => !isChurnedLab(g.top)).length;
+  const clientCount = groups.filter((g) => !isOutOfBook(g.top)).length;
   // Money shown beside the scores. On Expansion it's only the revenue from expansion, as at the end of the period being looked
   // at (decision Nov 5 2026); on Adoption it's the client's whole MRR.
   const isExpansion = pipeline === "expansion";
@@ -113,7 +113,7 @@ export default function PipelineAnalytics({ pipeline, page, labs: allLabs, viewe
     if (!teamAll) return [];
     return teamNames.map((name) => {
       const gs = clientGroups(labs, name);
-      return { name, id: idByName?.[name], groups: gs, labs: gs.flatMap((g) => g.labs), clients: gs.filter((g) => !isChurnedLab(g.top)).length };
+      return { name, id: idByName?.[name], groups: gs, labs: gs.flatMap((g) => g.labs), clients: gs.filter((g) => !isOutOfBook(g.top)).length };
     }).filter((c) => c.clients > 0);
   }, [teamAll, teamNames, labs, idByName]);
 

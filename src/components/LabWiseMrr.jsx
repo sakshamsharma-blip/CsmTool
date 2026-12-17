@@ -6,7 +6,8 @@ import { Card } from "./Analytics";
 import { TipCard } from "./ChartTooltip";
 import { useChartTooltip } from "../lib/useChartTooltip";
 import { useSessionState } from "../lib/useSessionState";
-import { computeLabRollup, isChurnedLab } from "../lib/labRollup";
+import { computeLabRollup, isOutOfBook } from "../lib/labRollup";
+import { fetchChurnLog, transferDates } from "../lib/churn";
 import { fmtINR, fmtUSD } from "../lib/format";
 import { fmtCompactINR, fmtCompactUSD } from "../lib/analyticsFormat";
 import { getUsdInrInfo } from "../lib/fx";
@@ -68,6 +69,14 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
       .catch((e) => { if (live) setLoaded({ key: loadKey, records: null, error: e.message }); });
     return () => { live = false; };
   }, [fromMonth, toMonth, loadKey]);
+  // Transferred to Support (Dec 17 2026): months after the transfer month aren't CS's any more — shown, not editable.
+  const [movedOn, setMovedOn] = useState({});
+  useEffect(() => {
+    let live = true;
+    fetchChurnLog().then((ev) => { if (live) setMovedOn(transferDates(ev)); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const movedMonth = (labId) => (movedOn[labId] ? `${movedOn[labId].slice(0, 7)}-01` : null);
   const fresh = loaded.key === loadKey;
   const records = fresh ? loaded.records : null;
   const loadError = fresh ? loaded.error : "";
@@ -108,7 +117,8 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
   const allRows = !records ? [] : scoped.map((lab) => {
       const cur = statsOf(lab.id, ref.months), prev = statsOf(lab.id, base.months);
       const change = nativeChange(lab, cur, prev); // in the client's billing currency
-      return { lab, churned: isChurnedLab(lab), cur, prev, change, usdDiff: cur.endUsd != null && prev.endUsd != null ? cur.endUsd - prev.endUsd : null,
+      // `churned` = out of the CS book (Churned or Transferred): listed and in the money, not in the lab counts.
+      return { lab, churned: isOutOfBook(lab), cur, prev, change, usdDiff: cur.endUsd != null && prev.endUsd != null ? cur.endUsd - prev.endUsd : null,
         canEdit: viewer.isHead || lab.csm === viewer.myName };
   });
 
@@ -225,7 +235,7 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
             )}
           </div>
           <div className="an-tiles lwm-tiles">
-            <MrrCard label="Total Labs" value={s.total} sub={`${s.comparable} with both figures · ${s.missing} without${churnedInView ? ` · ${churnedInView} churned not counted` : ""}`} />
+            <MrrCard label="Total Labs" value={s.total} sub={`${s.comparable} with both figures · ${s.missing} without${churnedInView ? ` · ${churnedInView} churned / transferred not counted` : ""}`} />
             <MrrCard tone="good" label={`Increased MRR (${basisName})`} value={s.up} sub={`${sharePct(s.upPct)} of ${s.comparable} lab${s.comparable === 1 ? "" : "s"}`} />
             <MrrCard tone="bad" label={`Decreased MRR (${basisName})`} value={s.down} sub={`${sharePct(s.downPct)} of ${s.comparable} lab${s.comparable === 1 ? "" : "s"}`} />
             <MrrCard label={`No Change (${basisName})`} value={s.same} sub={`${sharePct(s.samePct)} of ${s.comparable} lab${s.comparable === 1 ? "" : "s"}`} />
@@ -272,10 +282,11 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
                   {sorted.map((r) => (
                     <tr key={r.lab.id}>
                       <td className="fz lwm-c1">{r.lab.labCode || r.lab.id}</td>
-                      <td className="fz lwm-c2"><span className="lab-name clickable" onClick={() => onOpenLab?.(r.lab.id)} title={r.lab.name}>{r.lab.name}</span>{r.churned && <span className="status-pill status-Churned lwm-pill">Churned</span>}</td>
+                      <td className="fz lwm-c2"><span className="lab-name clickable" onClick={() => onOpenLab?.(r.lab.id)} title={r.lab.name}>{r.lab.name}</span>{r.churned && <span className={`status-pill status-${r.lab.status} lwm-pill`}>{r.lab.status}</span>}</td>
                       <td className="fz lwm-c3">{r.lab.csm || "—"}</td>
                       {periods.map((p) => gran === "Monthly"
-                        ? <MonthCell key={p.key} r={rec(r.lab.id, p.months[0])} future={p.months[0] > today} canEdit={r.canEdit} isRef={p.key === ref.key}
+                        ? <MonthCell key={p.key} r={rec(r.lab.id, p.months[0])} future={p.months[0] > today} isRef={p.key === ref.key}
+                            moved={!!movedMonth(r.lab.id) && p.months[0] > movedMonth(r.lab.id)} canEdit={r.canEdit && !(movedMonth(r.lab.id) && p.months[0] > movedMonth(r.lab.id))}
                             onEdit={() => setEditing({ lab: r.lab, month: p.months[0] })} />
                         : p.months[0] > today
                           ? <PeriodCell key={p.key} lab={r.lab} st={statsOf(r.lab.id, p.months, p.months[p.months.length - 1])} prev={statsOf(r.lab.id, previousOf(p).months, p.months[0])} future isRef={p.key === ref.key} />
@@ -315,13 +326,13 @@ function MrrCard({ label, value, sub, tone }) {
   );
 }
 
-function MonthCell({ r, future, canEdit, isRef, onEdit }) {
-  const title = r ? `${pair(r.inr, r.usd)} · typed in ${r.inputCurrency} · $1 = ₹${r.fxRate} (${r.fxSource})${r.status === "seeded" ? " · filled from MRR history" : ""}` : future ? "Month not reached yet — a payment received in advance can be entered" : "No figure for this month";
+function MonthCell({ r, future, moved, canEdit, isRef, onEdit }) {
+  const title = moved ? "Transferred to Support before this month — no longer in the CS book" : r ? `${pair(r.inr, r.usd)} · typed in ${r.inputCurrency} · $1 = ₹${r.fxRate} (${r.fxSource})${r.status === "seeded" ? " · filled from MRR history" : ""}` : future ? "Month not reached yet — a payment received in advance can be entered" : "No figure for this month";
   return (
     <td className={`num lwm-cell${isRef ? " lwm-ref" : ""}${future ? " lwm-future" : ""}`} title={title}>
       <div className="lwm-cellbox">
         <div>
-          {r ? <><div>{fmtUSD(r.usd)}</div><div className="lwm-inr">{fmtINR(r.inr)}</div></> : <span className="lwm-missing">—</span>}
+          {r ? <><div>{fmtUSD(r.usd)}</div><div className="lwm-inr">{fmtINR(r.inr)}</div></> : <span className="lwm-missing">{moved ? "Transferred" : "—"}</span>}
         </div>
         {canEdit && <button type="button" className="lwm-pencil" onClick={onEdit} aria-label="Edit MRR">✎</button>}
       </div>
@@ -525,7 +536,7 @@ async function exportWorkbook({ rows, rec, months, year, mode, gran, refName, ba
   wb.created = new Date();
   const money = "#,##0.00";
   const head = (ws) => { ws.getRow(1).font = { bold: true }; ws.views = [{ state: "frozen", xSplit: 3, ySplit: 1 }]; };
-  const labCols = (r) => [r.lab.labCode || r.lab.id, r.lab.name, r.lab.csm || "", r.lab.region || "", r.churned ? "Churned" : r.lab.status || ""];
+  const labCols = (r) => [r.lab.labCode || r.lab.id, r.lab.name, r.lab.csm || "", r.lab.region || "", r.lab.status || ""];
   const LAB_HEAD = ["Lab ID", "Lab Name", "CSM", "Region", "Status"];
 
   const sum = wb.addWorksheet("Summary");
@@ -535,7 +546,7 @@ async function exportWorkbook({ rows, rec, months, year, mode, gran, refName, ba
     ["Lab-wise MRR report"], ["Year", yearLabel(year, mode)], ["Year type", YEAR_MODES.find((m) => m.key === mode)?.label], ["View", scopeLabel],
     ["Filters", f], ["Comparison", `${gran} · ${basisName}: ${refName} vs ${baseName} (period-end MRR)`], ["Generated", new Date().toLocaleString()], [],
     ["Card", "Value", "Detail"],
-    ["Total Labs", s.total, `${s.comparable} with both figures, ${s.missing} without${churnedInView ? `, ${churnedInView} churned not counted` : ""}`],
+    ["Total Labs", s.total, `${s.comparable} with both figures, ${s.missing} without${churnedInView ? `, ${churnedInView} churned / transferred not counted` : ""}`],
     ["Labs with Increased MRR", s.up, `${sharePct(s.upPct)} of ${s.comparable}`],
     ["Labs with Decreased MRR", s.down, `${sharePct(s.downPct)} of ${s.comparable}`],
     ["No Change", s.same, `${sharePct(s.samePct)} of ${s.comparable}`],

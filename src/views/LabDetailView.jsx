@@ -20,7 +20,7 @@ import { fetchAllVisits, fetchVisitById, updateVisit } from "../lib/visits";
 import { syncFollowupTaskForVisit, addTask, fmtTime } from "../lib/tasks";
 import { todayISO, dueDateFor, isCheckinDateAllowed, CHECKIN_DATE_MESSAGE } from "../lib/dates";
 import { computeSentimentHealth, HEALTH_BUCKET_COLORS } from "../lib/labHealth";
-import { fetchChurnLog, addChurnEvent, updateChurnEvent, confirmChurn, rejectChurn, reverseChurn, deleteChurnEvent, CONFIRMATION_LABEL, churnTypeLabel } from "../lib/churn";
+import { fetchChurnLog, addChurnEvent, updateChurnEvent, confirmChurn, rejectChurn, reverseChurn, deleteChurnEvent, CONFIRMATION_LABEL, churnTypeLabel, isExit, savedMessage } from "../lib/churn";
 import ChurnDrawer from "../components/ChurnDrawer";
 import { getCountryNames, getStatesForCountry } from "../lib/geography";
 import CityPicker from "../components/CityPicker";
@@ -41,7 +41,7 @@ import ClearFilters from "../components/ClearFilters";
 import ReminderModal from "../components/ReminderModal";
 
 const SEG_NAME = { A: "Enterprise", B: "Premium", C: "Advance", D: "Standard" };
-const LAB_STATUSES = ["Active", "Inactive", "At Risk"]; // Churned/Contraction go through the Churn modal instead
+const LAB_STATUSES = ["Active", "Inactive", "At Risk"]; // Churned / Contraction / Transferred go through the Churn drawer instead
 
 // Same field vocab Log Check-in / Log Visit use — kept here too since the Visit Detail view
 // (Lab History tab) edits the very same visit/check-in records.
@@ -695,10 +695,10 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     setPlanReason("");
   }
 
-  // Status change — Active/Inactive/At Risk apply immediately. Churned / Contraction open the Churn drawer instead: a
-  // churn by a CSM is only a request until a CSM Lead confirms it (decision Dec 4 2026).
+  // Status change — Active/Inactive/At Risk apply immediately. Churned / Contraction / Transferred open the Churn drawer
+  // instead: a churn or transfer by a CSM is only a request until a CSM Lead confirms it (decisions Dec 4 / Dec 17 2026).
   async function handleChangeStatusClick() {
-    if (newStatus === "Churned" || newStatus === "Contraction") {
+    if (newStatus === "Churned" || newStatus === "Contraction" || newStatus === "Transferred") {
       setStatusOpen(false);
       setChurnDrawer({ type: newStatus });
       return;
@@ -724,8 +724,10 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
   }
   useEffect(() => { loadChurnEvents(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [lab.id]);
   const labsById = Object.fromEntries(labs.map((l) => [l.id, l]));
-  const pendingChurn = churnEvents.find((e) => e.labId === lab.id && e.churnType === "Churned" && e.confirmation === "pending");
-  const confirmedChurn = churnEvents.find((e) => e.labId === lab.id && e.churnType === "Churned" && e.confirmation === "confirmed");
+  // A pending / confirmed full churn or transfer to Support on this lab (one at a time — a lab can only leave once).
+  const pendingChurn = churnEvents.find((e) => e.labId === lab.id && isExit(e.churnType) && e.confirmation === "pending");
+  const confirmedChurn = churnEvents.find((e) => e.labId === lab.id && e.churnType === lab.status && isExit(e.churnType) && e.confirmation === "confirmed");
+  const exitWord = (e) => (e?.churnType === "Transferred" ? "Transfer" : "Churn");
   const churnCtx = { labsById, idByName, actorId: idByName?.[viewer.myName] || idByName?.[lab.csm] || null, isLead: viewer.isHead, events: churnEvents };
 
   async function runChurn(fn, ok) {
@@ -743,15 +745,14 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     if (churnDrawer?.event) return runChurn(() => updateChurnEvent(churnDrawer.event, form, churnCtx), "Entry updated.");
     // The lab's open Collections balance is kept on the entry as "outstanding at the time" (not when it's logged on a child lab).
     const dueAmount = form.labId !== lab.id ? 0 : labDueSummary(collItems, invoices, lab.creditDays).outstanding;
-    return runChurn(() => addChurnEvent({ ...form, dueAmount }, churnCtx),
-      form.churnType === "Churned" ? (viewer.isHead ? "Churn logged — the lab is now Churned and its MRR 0." : "Churn requested — a CSM Lead will confirm it.") : "Contraction logged.");
+    return runChurn(() => addChurnEvent({ ...form, dueAmount }, churnCtx), savedMessage(form.churnType, viewer.isHead));
   }
-  const handleChurnConfirm = (e) => runChurn(() => confirmChurn(e, churnCtx), "Churn confirmed — the lab is now Churned and its MRR 0.");
-  const handleChurnReject = (e, reason) => runChurn(() => rejectChurn(e, reason, churnCtx), "Churn request rejected.");
+  const handleChurnConfirm = (e) => runChurn(() => confirmChurn(e, churnCtx), `${exitWord(e)} confirmed — the lab is now ${e.churnType} and its MRR 0.`);
+  const handleChurnReject = (e, reason) => runChurn(() => rejectChurn(e, reason, churnCtx), `${exitWord(e)} request rejected.`);
   function handleChurnReverse(e) {
-    const note = window.prompt("Reverse this churn? The lab gets back its earlier status and its previous MRR. Add a note (optional):", "");
+    const note = window.prompt(`Reverse this ${exitWord(e).toLowerCase()}? The lab gets back its earlier status and its previous MRR. Add a note (optional):`, "");
     if (note === null) return;
-    runChurn(() => reverseChurn(e, note.trim(), churnCtx), "Churn reversed.");
+    runChurn(() => reverseChurn(e, note.trim(), churnCtx), `${exitWord(e)} reversed.`);
   }
   function handleChurnDelete(e) {
     if (!window.confirm(`Delete this ${churnTypeLabel(e.churnType).toLowerCase()} entry?`)) return;
@@ -931,17 +932,18 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
       {pendingChurn && (
         <div className="warn-banner" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <span style={{ flex: "1 1 260px" }}>
-            <b>Churn pending confirmation</b> — requested for {new Date(pendingChurn.effectiveDate + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
+            <b>{pendingChurn.churnType === "Transferred" ? "Transfer to Support" : "Churn"} pending confirmation</b> — requested for {new Date(pendingChurn.effectiveDate + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
             {pendingChurn.reasonCategory ? ` (${pendingChurn.reasonCategory})` : ""}. The lab stays {lab.status} and its MRR unchanged until a CSM Lead confirms it.
           </span>
-          {viewer.isHead && <button className="btn btn-primary" disabled={churnSaving} onClick={() => handleChurnConfirm(pendingChurn)}>Confirm churn</button>}
+          {viewer.isHead && <button className="btn btn-primary" disabled={churnSaving} onClick={() => handleChurnConfirm(pendingChurn)}>Confirm {exitWord(pendingChurn).toLowerCase()}</button>}
           <button className="btn btn-ghost" onClick={() => setChurnDrawer({ event: pendingChurn })}>{viewer.isHead ? "Review / Reject" : "View request"}</button>
         </div>
       )}
-      {lab.status === "Churned" && confirmedChurn && (
-        <div className="error-banner" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      {isExit(lab.status) && confirmedChurn && (
+        <div className={lab.status === "Transferred" ? "info-banner" : "error-banner"} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <span style={{ flex: "1 1 260px" }}>
-            <b>Churned</b> on {new Date(confirmedChurn.effectiveDate + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} — {CONFIRMATION_LABEL.confirmed.toLowerCase()}; MRR set to 0.
+            <b>{lab.status === "Transferred" ? `Transferred to ${confirmedChurn.category || "Support"}` : "Churned"}</b> on {new Date(confirmedChurn.effectiveDate + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} — {CONFIRMATION_LABEL.confirmed.toLowerCase()}; MRR set to 0.
+            {lab.status === "Transferred" && " Not a churn: it isn't counted as revenue lost. Contractions from the months CS managed it can still be logged."}
           </span>
           <button className="btn btn-ghost" onClick={() => setChurnDrawer({ event: confirmedChurn })}>{viewer.isHead ? "View / Reverse" : "View"}</button>
         </div>
@@ -952,7 +954,8 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
           <div className="detail-title">
             <h1>{lab.name}</h1>
             <span className={`status-pill ${statusPillClass(lab.status)}`}>{lab.status}</span>
-            {(lab.churnPending || pendingChurn) && <span className="status-pill status-AtRisk" title="A churn is waiting for a CSM Lead to confirm it">Churn pending</span>}
+            {(pendingChurn ? pendingChurn.churnType === "Churned" : lab.churnPending) && <span className="status-pill status-AtRisk" title="A churn is waiting for a CSM Lead to confirm it">Churn pending</span>}
+            {(pendingChurn ? pendingChurn.churnType === "Transferred" : lab.transferPending) && <span className="status-pill status-AtRisk" title="A transfer to Support is waiting for a CSM Lead to confirm it">Transfer pending</span>}
             {lab.healthStatus && (
               <span className={`status-pill ${healthPillClass(lab.healthStatus)}`} title="Health status">{lab.healthStatus}</span>
             )}
@@ -1158,9 +1161,9 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
             {/* Only a CSM Lead or Admin can move a lab to another CSM (also enforced in the database — migration 0024). */}
             {viewer.isHead && <button className="btn btn-ghost" onClick={() => { setNewCsm(lab.csm); setReassignOpen(true); }}>Reassign CSM</button>}
             <button className="btn btn-ghost" onClick={() => { setNewPlan(lab.plan); setPlanReason(""); setChangePlanOpen(true); }}>Change Plan</button>
-            {/* A Churned lab comes back only through Reverse on its churn entry (CSM Lead), which also puts its MRR back. */}
-            {lab.status !== "Churned" && <button className="btn btn-ghost" onClick={() => { setNewStatus(lab.status); setStatusOpen(true); }}>Change Status</button>}
-            <button className="btn btn-ghost" onClick={() => setChurnDrawer({ type: "Churned" })}>Log Churn / Contraction</button>
+            {/* A Churned / Transferred lab comes back only through Reverse on its entry (CSM Lead), which also puts its MRR back. */}
+            {!isExit(lab.status) && <button className="btn btn-ghost" onClick={() => { setNewStatus(lab.status); setStatusOpen(true); }}>Change Status</button>}
+            {lab.status !== "Churned" && <button className="btn btn-ghost" onClick={() => setChurnDrawer({ type: lab.status === "Transferred" ? "Contraction" : "Churned" })}>{lab.status === "Transferred" ? "Log Contraction" : "Log Churn / Contraction / Transfer"}</button>}
             <button className="btn btn-ghost" onClick={() => { setPulseHealth(lab.healthStatus || "No Risk"); setPulseRating(lab.lastRating != null ? String(lab.lastRating) : ""); setPulseNote(""); setPulseOpen(true); }}>Log Health Check</button>
             <button className="btn btn-ghost" onClick={() => { setTestimonialCollected(lab.testimonialCollected || false); setTestimonialUrl(lab.testimonialVideoUrl || ""); setTestimonialOpen(true); }}>Edit Testimonial</button>
           </div>
@@ -1315,7 +1318,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
         onClose={() => setStatusOpen(false)}
         actions={[
           { label: "Cancel", className: "btn-ghost", onClick: () => setStatusOpen(false) },
-          { label: newStatus === "Churned" || newStatus === "Contraction" ? "Continue" : "Save", className: "btn-primary", onClick: handleChangeStatusClick, disabled: savingStatus || newStatus === lab.status },
+          { label: newStatus === "Churned" || newStatus === "Contraction" || newStatus === "Transferred" ? "Continue" : "Save", className: "btn-primary", onClick: handleChangeStatusClick, disabled: savingStatus || newStatus === lab.status },
         ]}
       >
         <div className="tmpl-field">
@@ -1324,10 +1327,13 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
             {LAB_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
             <option value="Churned">Churned (full loss)</option>
             <option value="Contraction">Contraction (partial downgrade)</option>
+            <option value="Transferred">Transferred (moved to Support)</option>
           </select>
-          {(newStatus === "Churned" || newStatus === "Contraction") && (
+          {(newStatus === "Churned" || newStatus === "Contraction" || newStatus === "Transferred") && (
             <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>
-              This opens the Churn / Contraction form next.{newStatus === "Churned" && !viewer.isHead ? " A churn is a request until a CSM Lead confirms it; then the lab is marked Churned and its MRR set to 0." : ""}
+              This opens the Churn / Contraction / Transfer form next.
+              {(newStatus === "Churned" || newStatus === "Transferred") && !viewer.isHead ? ` A ${newStatus === "Churned" ? "churn" : "transfer"} is a request until a CSM Lead confirms it; then the lab is marked ${newStatus} and its MRR set to 0.` : ""}
+              {newStatus === "Transferred" && " A transfer is not a churn and never counts as revenue lost."}
             </div>
           )}
         </div>
@@ -1340,7 +1346,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
       )}
 
 {churnDrawer && (
-        <ChurnDrawer key={churnDrawer.event?.id || "new"} event={churnDrawer.event || null} presetLabId={lab.id} presetType={churnDrawer.type} labs={viewer.isHead ? labs : labs.filter((l) => l.csm === viewer.currentCSM)} labsById={labsById}
+        <ChurnDrawer key={churnDrawer.event?.id || "new"} event={churnDrawer.event || null} presetLabId={lab.id} presetType={churnDrawer.type} labs={viewer.isHead ? labs : labs.filter((l) => l.csm === viewer.currentCSM)} labsById={labsById} events={churnEvents}
           isLead={viewer.isHead} saving={churnSaving} onClose={() => setChurnDrawer(null)} onSave={handleChurnSave}
           onConfirm={handleChurnConfirm} onReject={handleChurnReject} onReverse={handleChurnReverse} onDelete={handleChurnDelete} />
       )}

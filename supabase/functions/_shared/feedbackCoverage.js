@@ -4,13 +4,13 @@
 // Every client is asked for FEEDBACK — a 1–5 rating — once a calendar MONTH, and for NPS — 0–10 — once a calendar
 // QUARTER (Q1 Jan–Mar … Q4 Oct–Dec). A response counts as the month's feedback if it has a rating, and as the quarter's
 // NPS if it has an NPS score; one response can be both. Counted on PARENT labs (a child lab's response counts for its
-// parent). Inactive and Churned clients aren't expected to give feedback, so they're left out of coverage.
+// parent). Inactive, Churned and Transferred (to Support) clients aren't expected to give feedback, so they're left out of coverage.
 //
 // Rows passed in are { lab, date: "YYYY-MM-DD", rating, nps } with `lab` already the parent lab's id.
 
 export const FEEDBACK_EVERY = "month";
 export const NPS_EVERY = "quarter";
-export const COVERAGE_SKIPPED_STATUSES = ["Inactive", "Churned"];
+export const COVERAGE_SKIPPED_STATUSES = ["Inactive", "Churned", "Transferred"];
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -60,7 +60,7 @@ export function labCadence(rows, today) {
 }
 
 // Coverage for a set of parent labs ({ id, status, … }): how many gave this month's feedback and this quarter's NPS,
-// and each lab's cadence. Inactive / Churned labs are left out.
+// and each lab's cadence. Inactive / Churned / Transferred labs are left out.
 export function feedbackCoverage(labs, rows, today) {
   const byLab = {};
   rows.forEach((r) => { (byLab[r.lab] ||= []).push(r); });

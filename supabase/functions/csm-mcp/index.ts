@@ -164,7 +164,7 @@ function buildServer(db: Db) {
     inputSchema: z.object({
       csm: z.string().optional().describe('CSM name (Leads / Admins only see others)'),
       lab_type: z.enum(['Pathology', 'Radiology', 'Pathology + Radiology']).optional(),
-      status: z.string().optional().describe('Active, Inactive, At Risk, Churned'),
+      status: z.string().optional().describe('Active, Inactive, At Risk, Churned, Transferred'),
       region: z.enum(['Domestic', 'ROW']).optional(),
       search: z.string().optional().describe('Part of a lab name, Lab ID or city'),
       lab_health: z.enum(['Healthy', 'Needs Attention', 'At Risk', 'Not Assessed']).optional().describe('Lab Health (Sentiment) result'),
@@ -422,7 +422,7 @@ function buildServer(db: Db) {
         detractors: nps.filter((v: number) => v <= 6).length, averageRating: mean(ratings), ratings: ratings.length,
       },
       coverage: {
-        rule: 'Feedback (a 1–5 rating) once a calendar month, NPS once a calendar quarter. Parent labs only; Inactive and Churned clients left out.',
+        rule: 'Feedback (a 1–5 rating) once a calendar month, NPS once a calendar quarter. Parent labs only; Inactive, Churned and Transferred clients left out.',
         month: cov.monthLabel, quarter: cov.quarterLabel, clients: cov.total,
         feedbackThisMonth: cov.feedbackThisMonth, npsThisQuarter: cov.npsThisQuarter,
         stillDue: due,
@@ -454,7 +454,7 @@ function buildServer(db: Db) {
       count: rows.length,
       entries: rows.map((r: Db) => ({
         lab: byId[r.lab_id].name, currency: byId[r.lab_id].currency,
-        type: r.churn_type === 'Churned' ? 'Churn' : 'Contraction', effective_date: r.churn_month, category: r.category,
+        type: r.churn_type === 'Churned' ? 'Churn' : r.churn_type === 'Transferred' ? 'Transfer to Support (not a loss)' : 'Contraction', effective_date: r.churn_month, category: r.category,
         previous_mrr: r.previous_mrr, current_mrr: r.current_mrr, mrr_lost: r.mrr_lost, due_at_the_time: r.due_amount,
         reason: r.reason_category, explanation: r.explanation || r.reason, recovery_status: r.recovery_status, recovery_mrr: r.recovery_mrr,
         confirmation: r.confirmation || 'confirmed', source: r.source || 'manual',

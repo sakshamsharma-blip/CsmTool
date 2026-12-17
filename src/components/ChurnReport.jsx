@@ -20,7 +20,7 @@ import { fetchAllMrrSnapshots } from "../lib/labs";
 import { openingMrrINR } from "../lib/kpi";
 import {
   fetchChurnLog, ensureDemoChurn, addChurnEvent, updateChurnEvent, confirmChurn, rejectChurn, reverseChurn, deleteChurnEvent,
-  churnTotals, churnTypeLabel, churnWhy, quarterOf, isCounted, CHURN_REASONS, CONFIRMATION_LABEL,
+  churnTotals, transferTotals, savedMessage, churnTypeLabel, churnWhy, quarterOf, isCounted, isExit, CHURN_REASONS, CONFIRMATION_LABEL,
 } from "../lib/churn";
 
 const C_CHURN = "var(--stg-plan-2)";
@@ -158,7 +158,10 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [events, inTypeSet, scopeCsm, nameById, labsById]);
   const typed = scoped.filter((e) => !fType || e.churnType === fType);
-  const counted = typed.filter(isCounted);
+  // Loss figures use churn and contraction only: a transfer to Support is never revenue lost (Dec 17 2026). Transfers are
+  // listed with the other entries and have their own tile.
+  const counted = typed.filter((e) => isCounted(e) && e.churnType !== "Transferred");
+  const transfersIn = (w) => transferTotals(scoped.filter((e) => inWin(e, w)), labsById);
   const win = windowOf(year, quarter);
   const cmpWin = windowOf(compareYear, quarter);
   const cur = churnTotals(counted.filter((e) => inWin(e, win)), labsById);
@@ -174,7 +177,8 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
   const pickLabs = useMemo(() => allLabs.filter((l) => !scopeCsm || l.csm === scopeCsm), [allLabs, scopeCsm]);
   const snapsByLab = useMemo(() => { const o = {}; snaps.forEach((s) => { (o[s.labId] = o[s.labId] || []).push(s); }); return o; }, [snaps]);
   function rates(w) {
-    const churnedBefore = new Set(events.filter((e) => isCounted(e) && e.churnType === "Churned" && e.effectiveDate < w.start).map((e) => e.labId));
+    // Labs that left before the period (churned or transferred to Support) weren't customers of CS at its start.
+    const churnedBefore = new Set(events.filter((e) => isCounted(e) && isExit(e.churnType) && e.effectiveDate < w.start).map((e) => e.labId));
     const opening = scopedLabs.filter((l) => (!l.createdAt || l.createdAt.slice(0, 10) <= w.start) && !churnedBefore.has(l.id));
     const openIds = new Set(opening.map((l) => l.id));
     const churned = new Set(counted.filter((e) => inWin(e, w) && e.churnType === "Churned" && openIds.has(e.labId)).map((e) => e.labId)).size;
@@ -204,13 +208,13 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
   const ctx = { labsById, idByName, actorId, isLead, events };
   const onSave = (form) => (drawer?.event
     ? run(() => updateChurnEvent(drawer.event, form, ctx), "Entry updated.")
-    : run(() => addChurnEvent(form, ctx), form.churnType === "Churned" ? (isLead ? "Churn logged — the lab is now Churned and its MRR 0." : "Churn requested — a CSM Lead will confirm it.") : "Contraction logged."));
-  const onConfirm = (e) => run(() => confirmChurn(e, ctx), "Churn confirmed — the lab is now Churned and its MRR 0.");
-  const onReject = (e, reason) => run(() => rejectChurn(e, reason, ctx), "Churn request rejected.");
+    : run(() => addChurnEvent(form, ctx), savedMessage(form.churnType, isLead)));
+  const onConfirm = (e) => run(() => confirmChurn(e, ctx), `${churnTypeLabel(e.churnType)} confirmed — the lab is now ${e.churnType} and its MRR 0.`);
+  const onReject = (e, reason) => run(() => rejectChurn(e, reason, ctx), `${churnTypeLabel(e.churnType)} request rejected.`);
   const onReverse = (e) => {
-    const note = window.prompt("Reverse this churn? The lab gets back its earlier status and its previous MRR. Add a note (optional):", "");
+    const note = window.prompt(`Reverse this ${churnTypeLabel(e.churnType).toLowerCase()}? The lab gets back its earlier status and its previous MRR. Add a note (optional):`, "");
     if (note === null) return;
-    run(() => reverseChurn(e, note.trim(), ctx), "Churn reversed.");
+    run(() => reverseChurn(e, note.trim(), ctx), `${churnTypeLabel(e.churnType)} reversed.`);
   };
   const onDelete = (e) => {
     if (!window.confirm(`Delete this ${churnTypeLabel(e.churnType).toLowerCase()} entry?`)) return;
@@ -261,17 +265,17 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
         <select className="dash-select" value={quarter} onChange={(e) => setQuarter(e.target.value)} aria-label="Quarter"><option value="">All Quarters</option>{QUARTERS.map((q) => <option key={q} value={q}>{q}</option>)}</select>
       </label>
       <label className="churn-flt">Event Type
-        <select className="dash-select" value={fType} onChange={(e) => setFType(e.target.value)} aria-label="Event Type"><option value="">All</option><option value="Churned">Churn</option><option value="Contraction">Contraction</option></select>
+        <select className="dash-select" value={fType} onChange={(e) => setFType(e.target.value)} aria-label="Event Type"><option value="">All</option><option value="Churned">Churn</option><option value="Contraction">Contraction</option><option value="Transferred">Transfer</option></select>
       </label>
       <ClearFilters active={filtersActive} onClear={() => { setYear(thisYear); setCompareYear(thisYear - 1); setQuarter(""); setFType(""); }} />
-      <button className="btn btn-primary" style={{ marginLeft: "auto" }} onClick={() => setDrawer({ adding: true })}>+ Add Churn / Contraction</button>
+      <button className="btn btn-primary" style={{ marginLeft: "auto" }} onClick={() => setDrawer({ adding: true })}>+ Add Churn / Contraction / Transfer</button>
     </div>
   );
 
   return (
     <div>
       <p className="page-sub" style={{ marginTop: 0 }}>
-        Labs that churned or reduced their subscription, the MRR lost, why, and recovery — for <b>{scopeLabel}</b>. Entered here by hand (Lost after Purchase adds a contraction on its own); nothing else changes these numbers.
+        Labs that churned or reduced their subscription, the MRR lost, why, and recovery — for <b>{scopeLabel}</b>. Labs moved to the Support team are listed as transfers, never as a loss. Entered here by hand (Lost after Purchase adds a contraction on its own); nothing else changes these numbers.
       </p>
       <div className="tabbar churn-subtabs">
         {TABS.map(([k, label]) => (
@@ -293,7 +297,11 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
             <ChurnTile tone="good" label="Recovered MRR" value={fmtAmount(cur.recoveredMrr)} sub={`${cur.recoveredCount} recovered · vs ${fullUSD(prev.recoveredMrr)}`} />
             <ChurnTile label="Churn Rate" value={rCur.churnRate == null ? "—" : `${rCur.churnRate.toFixed(1)}%`} sub={<>of {rCur.opening} labs at the start · {compareYear}: {rPrev.churnRate == null ? "—" : `${rPrev.churnRate.toFixed(1)}%`}</>} />
             <ChurnTile label="Contraction Rate" value={rCur.contractionRate == null ? "—" : `${rCur.contractionRate.toFixed(1)}%`} sub={<>of MRR at the start · {compareYear}: {rPrev.contractionRate == null ? "—" : `${rPrev.contractionRate.toFixed(1)}%`}</>} />
-            <ChurnTile tone={pendingCount ? "warn" : ""} label="Pending Confirmation" value={pendingCount} sub={pendingCount ? (isLead ? "Churn requests to confirm or reject" : "Waiting for a CSM Lead") : "Nothing waiting"} onClick={pendingCount ? () => openLabwise({ status: "pending" }) : undefined} />
+            <ChurnTile tone={pendingCount ? "warn" : ""} label="Pending Confirmation" value={pendingCount} sub={pendingCount ? (isLead ? "Churn / transfer requests to confirm or reject" : "Waiting for a CSM Lead") : "Nothing waiting"} onClick={pendingCount ? () => openLabwise({ status: "pending" }) : undefined} />
+            {(() => { const t = transfersIn(win), tp = transfersIn(cmpWin); return (
+              <ChurnTile label="Transferred to Support" value={t.labs} onClick={() => openLabwise({ type: "Transferred", status: "confirmed" })}
+                sub={<>MRR at transfer {fmtAmount(t.mrr)} · not a loss · {compareYear}: {tp.labs}</>} />
+            ); })()}
           </div>
 
           <div className="churn-grid">
@@ -311,6 +319,10 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
               <div className="churn-explain churn-explain-contraction">
                 <b>Contraction</b> <span className="status-pill status-AtRisk">Partial revenue loss</span>
                 <div>The lab keeps using the software but pays less — a module, branch or logins dropped. Previous ₹50,000 → current ₹30,000 = contraction ₹20,000. The lab's MRR isn't changed.</div>
+              </div>
+              <div className="churn-explain churn-explain-transfer">
+                <b>Transfer</b> <span className="status-pill churn-pill-transfer">Not a loss</span>
+                <div>The lab moves from CS to the Support team. Once a CSM Lead confirms it, the lab is marked Transferred and its MRR is 0 from the transfer date, so it leaves CS totals — but it never counts as churn. Contractions from the CS months are logged separately.</div>
               </div>
             </Card>
           </div>
@@ -344,7 +356,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
           });
         const csv = () => downloadCsv(`churn-report-${todayISO()}.csv`, [
           ["Lab ID", "Lab Name", "CSM", "Type", "Category", "Previous MRR", "Current MRR", "MRR Impact", "Currency", "% Change", "Effective Date", "Quarter", "Reason", "Explanation", "Recovery", "Recovery MRR", "Status"],
-          ...rows.map((e) => { const l = labsById[e.labId]; return [l?.labCode || e.labId, l?.name, csmOf(e), churnTypeLabel(e.churnType), e.category, e.previousMrr ?? "", e.currentMrr ?? "", e.mrrLost, l?.region === "ROW" ? "USD" : "INR", e.previousMrr ? `${Math.round(-(e.mrrLost / e.previousMrr) * 100)}%` : "", e.effectiveDate, quarterOf(e.effectiveDate), e.reasonCategory, churnWhy(e), e.recoveryStatus, e.recoveryMrr ?? "", CONFIRMATION_LABEL[e.confirmation]]; }),
+          ...rows.map((e) => { const l = labsById[e.labId]; return [l?.labCode || e.labId, l?.name, csmOf(e), churnTypeLabel(e.churnType), e.category, e.previousMrr ?? "", e.currentMrr ?? "", e.mrrLost, l?.region === "ROW" ? "USD" : "INR", e.previousMrr && e.churnType !== "Transferred" ? `${Math.round(-(e.mrrLost / e.previousMrr) * 100)}%` : "", e.effectiveDate, quarterOf(e.effectiveDate), e.reasonCategory, churnWhy(e), e.recoveryStatus, e.recoveryMrr ?? "", CONFIRMATION_LABEL[e.confirmation]]; }),
         ]);
         return (
           <>
@@ -377,26 +389,41 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
         }).sort((a, b) => b.t.totalMrr - a.t.totalMrr);
         const sel = pickedCsm && names.includes(pickedCsm) ? pickedCsm : "";
         const selEvents = counted.filter((e) => csmOf(e) === sel);
+        // Total row = the whole team in this view (labs counted once each, even if two CSMs logged entries on one lab).
+        const tot = churnTotals(counted.filter((e) => inWin(e, win)), labsById);
+        const totPrev = churnTotals(counted.filter((e) => inWin(e, cmpWin)), labsById);
+        const share = (v) => (tot.totalMrr > 0 ? `${((v / tot.totalMrr) * 100).toFixed(1)}%` : "—");
         return (
           <>
             <div className="table-card">
               <div className="table-scroll"><table className="child-mini">
-                <thead><tr><th>CSM</th><th className="num">Churn Labs</th><th className="num">Contraction Labs</th><th className="num">Churn MRR</th><th className="num">Contraction MRR</th><th className="num">Total Loss</th><th>vs {compareYear}</th><th className="num">Recovered</th><th className="num">Pending</th></tr></thead>
+                <thead><tr><th>CSM</th><th className="num">Churn Labs</th><th className="num">Contraction Labs</th><th className="num">Churn MRR</th><th className="num">Contraction MRR</th><th className="num">Total Loss</th><th className="num" title="This CSM's total loss as a share of the team's total loss">% of Total Loss</th><th>vs {compareYear}</th><th className="num">Recovered</th><th className="num">Pending</th></tr></thead>
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.name} className="an-click" onClick={() => setPickedCsm(r.name === sel ? "" : r.name)} style={r.name === sel ? { background: "var(--accent-dim)" } : undefined}>
                       <td><b>{r.name}</b></td><td className="num">{r.t.churnedLabs}</td><td className="num">{r.t.contractionLabs}</td>
                       <td className="num mrr-cell">{fmtAmount(r.t.churnedMrr)}</td><td className="num mrr-cell">{fmtAmount(r.t.contractionMrr)}</td>
                       <td className="num mrr-cell"><b>{fmtAmount(r.t.totalMrr)}</b></td>
+                      <td className="num">{share(r.t.totalMrr)}</td>
                       <td>{fullUSD(r.p.totalMrr)}<Delta cur={r.t.totalMrr} prev={r.p.totalMrr} /></td>
                       <td className="num mrr-cell">{fmtAmount(r.t.recoveredMrr)}</td><td className="num">{r.pending || "—"}</td>
                     </tr>
                   ))}
-                  {!rows.length && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)" }}>No churn or contraction for {scopeLabel}.</td></tr>}
+                  {!rows.length && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-faint)" }}>No churn or contraction for {scopeLabel}.</td></tr>}
+                  {rows.length > 0 && (
+                    <tr className="churn-total-row">
+                      <td><b>Total</b></td><td className="num"><b>{tot.churnedLabs}</b></td><td className="num"><b>{tot.contractionLabs}</b></td>
+                      <td className="num mrr-cell"><b>{fmtAmount(tot.churnedMrr)}</b></td><td className="num mrr-cell"><b>{fmtAmount(tot.contractionMrr)}</b></td>
+                      <td className="num mrr-cell"><b>{fmtAmount(tot.totalMrr)}</b></td>
+                      <td className="num"><b>{tot.totalMrr > 0 ? "100%" : "—"}</b></td>
+                      <td><b>{fullUSD(totPrev.totalMrr)}</b><Delta cur={tot.totalMrr} prev={totPrev.totalMrr} /></td>
+                      <td className="num mrr-cell"><b>{fmtAmount(tot.recoveredMrr)}</b></td><td className="num"><b>{rows.reduce((s, r) => s + r.pending, 0) || "—"}</b></td>
+                    </tr>
+                  )}
                 </tbody>
               </table></div>
             </div>
-            <div className="an-tile-sub" style={{ margin: "6px 2px 14px" }}>Click a CSM for month-wise, quarterly and yearly figures, reasons and their entries. {win.label} vs {cmpWin.label}.</div>
+            <div className="an-tile-sub" style={{ margin: "6px 2px 14px" }}>Click a CSM for month-wise, quarterly and yearly figures, reasons and their entries. {win.label} vs {cmpWin.label}. % of Total Loss = the CSM's total loss ÷ the team's. Labs are counted once each in the Total row.</div>
             {sel && (
               <>
                 <div className="churn-grid churn-grid-2">
@@ -497,7 +524,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
 
       {tooltip}
       {drawer && (
-        <ChurnDrawer key={drawer.event?.id || "new"} event={drawer.event || null} labs={pickLabs} labsById={labsById} isLead={isLead} saving={saving}
+        <ChurnDrawer key={drawer.event?.id || "new"} event={drawer.event || null} labs={pickLabs} labsById={labsById} events={events} isLead={isLead} saving={saving}
           onClose={() => setDrawer(null)} onSave={onSave} onConfirm={onConfirm} onReject={onReject} onReverse={onReverse} onDelete={onDelete} />
       )}
       {timelineLab && (
@@ -510,11 +537,14 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
 
 function StatusPill({ e }) {
   const cls = e.confirmation === "pending" ? "status-AtRisk" : e.confirmation === "confirmed" ? "status-Active" : "status-Inactive";
-  return <span className={`status-pill ${cls}`}>{e.churnType === "Churned" || e.confirmation !== "confirmed" ? CONFIRMATION_LABEL[e.confirmation] : "Logged"}</span>;
+  return <span className={`status-pill ${cls}`}>{isExit(e.churnType) || e.confirmation !== "confirmed" ? CONFIRMATION_LABEL[e.confirmation] : "Logged"}</span>;
 }
 function TypePill({ e }) {
-  return <span className={`status-pill ${e.churnType === "Churned" ? "churn-pill-churn" : "status-AtRisk"}`}>{churnTypeLabel(e.churnType)}</span>;
+  const cls = e.churnType === "Churned" ? "churn-pill-churn" : e.churnType === "Transferred" ? "churn-pill-transfer" : "status-AtRisk";
+  return <span className={`status-pill ${cls}`}>{churnTypeLabel(e.churnType)}</span>;
 }
+// A transfer has no loss: its row shows the MRR at transfer and "Not a loss".
+const isTransfer = (e) => e.churnType === "Transferred";
 
 function EventTable({ title, rows, labsById, csmOf, onRow, onLab, right, paged }) {
   const table = (list) => (
@@ -530,13 +560,13 @@ function EventTable({ title, rows, labsById, csmOf, onRow, onLab, right, paged }
               <td className="lab-name clickable" onClick={(ev) => { ev.stopPropagation(); onLab(e.labId); }} title="See every entry for this lab">{l?.name || e.labId}</td>
               <td>{csmOf(e)}</td>
               <td><TypePill e={e} /></td>
-              <td>{e.category || "—"}</td>
+              <td>{isTransfer(e) ? `To ${e.category || "Support"}` : e.category || "—"}</td>
               <td className="num mrr-cell">{e.previousMrr != null ? fmtMoney(e.previousMrr, reg) : "—"}</td>
               <td className="num mrr-cell">{e.currentMrr != null ? fmtMoney(e.currentMrr, reg) : "—"}</td>
-              <td className="num mrr-cell"><b>{fmtMoney(e.mrrLost, reg)}</b></td>
-              <td className="num" style={{ color: "var(--bad)" }}>{e.previousMrr ? `${Math.round(-(e.mrrLost / e.previousMrr) * 100)}%` : "—"}</td>
+              <td className="num mrr-cell">{isTransfer(e) ? <span style={{ color: "var(--text-faint)" }}>Not a loss</span> : <b>{fmtMoney(e.mrrLost, reg)}</b>}</td>
+              <td className="num" style={{ color: "var(--bad)" }}>{!isTransfer(e) && e.previousMrr ? `${Math.round(-(e.mrrLost / e.previousMrr) * 100)}%` : "—"}</td>
               <td style={{ whiteSpace: "nowrap" }}>{new Date(e.effectiveDate + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</td>
-              <td title={churnWhy(e)}>{e.reasonCategory || "Not set"}<div className="an-tile-sub">{churnWhy(e).slice(0, 60)}{churnWhy(e).length > 60 ? "…" : ""}</div></td>
+              <td title={churnWhy(e)}>{isTransfer(e) ? "Moved to Support" : e.reasonCategory || "Not set"}<div className="an-tile-sub">{churnWhy(e).slice(0, 60)}{churnWhy(e).length > 60 ? "…" : ""}</div></td>
               <td>{e.recoveryStatus || "—"}</td>
               <td><StatusPill e={e} /></td>
             </tr>
@@ -588,7 +618,7 @@ function LabTimeline({ lab, events, csmOf, onClose, onOpenLab, onRow }) {
       <div className="drawer-backdrop show" onClick={onClose} />
       <div className="drawer show" role="dialog" aria-label="Lab churn history">
         <div className="drawer-head">
-          <div><h2>{lab?.name || "Lab"}</h2><p>Every churn and contraction entry, oldest first</p></div>
+          <div><h2>{lab?.name || "Lab"}</h2><p>Every churn, contraction and transfer entry, oldest first</p></div>
           <button className="drawer-close" onClick={onClose} aria-label="Close">&times;</button>
         </div>
         <div className="drawer-body">
@@ -596,7 +626,7 @@ function LabTimeline({ lab, events, csmOf, onClose, onOpenLab, onRow }) {
             {list.map((e) => (
               <div key={e.id} className="churn-tl-item an-click" onClick={() => onRow(e)}>
                 <div className="churn-tl-date">{new Date(e.effectiveDate + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</div>
-                <div><TypePill e={e} /> <b>{e.category || "—"}</b> · {fmtMoney(e.mrrLost, lab?.region)} <StatusPill e={e} /></div>
+                <div><TypePill e={e} /> <b>{isTransfer(e) ? `To ${e.category || "Support"}` : e.category || "—"}</b> · {isTransfer(e) ? `MRR at transfer ${fmtMoney(e.previousMrr || 0, lab?.region)}` : fmtMoney(e.mrrLost, lab?.region)} <StatusPill e={e} /></div>
                 <div className="an-tile-sub">{e.reasonCategory || "Reason not set"} · {csmOf(e)} — {churnWhy(e)}</div>
               </div>
             ))}

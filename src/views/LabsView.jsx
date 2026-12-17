@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSessionState } from "../lib/useSessionState";
 import { fmtINR, fmtUSD, fmtMoney, toINR, toUSD, segmentFor, SEG_BANDS } from "../lib/format";
 import { isHealthyStatus } from "../lib/pulse";
-import { computeLabRollup, labCounts, isChurnedLab } from "../lib/labRollup";
+import { computeLabRollup, labCounts, isOutOfBook } from "../lib/labRollup";
 import { SUPABASE_CONFIGURED } from "../supabaseClient";
 import { fetchAllVisits } from "../lib/visits";
 import { computeSentimentHealth, HEALTH_BUCKET_COLORS } from "../lib/labHealth";
@@ -148,8 +148,8 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
       const sameCity = (l) => (l.city || "").trim().toLowerCase() === filters.city.toLowerCase();
       r = r.filter((row) => sameCity(row) || row.children.some(sameCity));
     }
-    // "Churn pending" = a churn waiting for a CSM Lead's confirmation (Financial Reports → Churn Report).
-    const statusOk = (x) => (filters.status === "__pending" ? !!x.churnPending : x.status === filters.status);
+    // "Churn pending" / "Transfer pending" = a churn or transfer waiting for a CSM Lead's confirmation (Churn Report).
+    const statusOk = (x) => (filters.status === "__pending" ? !!x.churnPending : filters.status === "__tpending" ? !!x.transferPending : x.status === filters.status);
     if (filters.status) r = r.filter((row) => statusOk(row) || row.children.some(statusOk));
     if (filters.segment) r = r.filter((row) => segmentFor(toINR(row.mrr, row.region)).code === filters.segment);
     // Same rule as filterLabsByLabType: a child lab with no type of its own counts as its parent's.
@@ -170,7 +170,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
     if (scopeCsm) r = r.filter((row) => row.csm === scopeCsm || row.children.some((c) => c.csm === scopeCsm));
     return r;
   }, [labs, scopeCsm]);
-  const counts = labCounts(allRowsForTiles); // churned labs are listed but not counted (decision Dec 16 2026)
+  const counts = labCounts(allRowsForTiles); // churned / transferred labs are listed but not counted (decisions Dec 16 / 17 2026)
   const totalLabs = counts.total;
   const activeCount = allRowsForTiles.filter((r) => r.status === "Active").length +
     allRowsForTiles.reduce((s, r) => s + r.children.filter((c) => c.status === "Active").length, 0);
@@ -178,7 +178,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
   // converted to INR before summing — a raw sum would silently add dollars to rupees.
   const totalMRR = allRowsForTiles.reduce((s, r) => s + toINR(r.mrr, r.region), 0);
   // Lab Health (Sentiment) counts — every lab (parents and child labs), same way Active / Inactive are counted.
-  const everyLabInScope = allRowsForTiles.flatMap((r) => [r, ...r.children]).filter((l) => !isChurnedLab(l));
+  const everyLabInScope = allRowsForTiles.flatMap((r) => [r, ...r.children]).filter((l) => !isOutOfBook(l));
   const healthCount = (bucket) => everyLabInScope.filter((l) => sentimentHealthOf(l).bucket === bucket).length;
   const tiles = [
     ["Total Labs", totalLabs, ""],
@@ -215,7 +215,8 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
         <td>{l.region}</td>
         <td>{l.labType || <span style={{ color: "var(--text-faint)" }}>—</span>}</td>
         <td><span className={`status-pill ${statusPillClass(l.status)}`}>{l.status}</span>
-          {l.churnPending && <span className="status-pill status-AtRisk" style={{ marginLeft: 4 }} title="A churn is waiting for a CSM Lead to confirm it">Churn pending</span>}</td>
+          {l.churnPending && <span className="status-pill status-AtRisk" style={{ marginLeft: 4 }} title="A churn is waiting for a CSM Lead to confirm it">Churn pending</span>}
+          {l.transferPending && <span className="status-pill status-AtRisk" style={{ marginLeft: 4 }} title="A transfer to Support is waiting for a CSM Lead to confirm it">Transfer pending</span>}</td>
         <td>{l.healthStatus ? <span className={`status-pill ${healthPillClass(l.healthStatus)}`}>{l.healthStatus}</span> : <span style={{ color: "var(--text-faint)" }}>—</span>}</td>
         <td><span style={{ fontSize: 11, fontWeight: 700, color: HEALTH_BUCKET_COLORS[sentimentHealthOf(l).bucket] }}>{sentimentHealthOf(l).bucket}</span></td>
         <td title={l.city || ""}>{l.city || "—"}</td><td title={l.state || ""}>{l.state}</td><td title={l.country || ""}>{l.country}</td>
@@ -306,7 +307,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
           placeholder="All States"
         />
         <select value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}>
-          <option value="">All Status</option><option>Active</option><option>Inactive</option><option>At Risk</option><option>Churned</option><option value="__pending">Churn pending</option>
+          <option value="">All Status</option><option>Active</option><option>Inactive</option><option>At Risk</option><option>Churned</option><option value="__pending">Churn pending</option><option>Transferred</option><option value="__tpending">Transfer pending</option>
         </select>
         <SearchSelect
           value={filters.city}

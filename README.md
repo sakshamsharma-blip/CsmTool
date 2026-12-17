@@ -33,7 +33,7 @@ It is **live and in daily use** at `creliocsm360.vercel.app`, and still being ac
 | **Feedback & NPS** | CSMs record feedback collected via Google Form, email or WhatsApp (NPS 0–10, 1–5 rating, given by a lab POC, comment, link) and testimonials (video or written, with topics, rating, publication status and consent). Five tabs: Overview, Lab-wise Report, CSM Performance, Response Details, Testimonials. The report gives a summary in words, monthly feedback / quarterly NPS coverage with who's still due, NPS and rating trends, and breakdowns by CSM, designation and lab, each clicking through to the responses (parent labs) |
 | **Resources** | The team's common documents and training material, plus every module's docs/training links |
 | **Lab History** | Activity log of everything that happens to a lab |
-| **Health, churn, reports** | Manual Health checks, Lab Health (Sentiment) from check-ins, Financial Reports (MRR Breakdown, Churn Report with Lead-confirmed churn events, Lab-wise MRR month by month with audit and Excel export) |
+| **Health, churn, reports** | Manual Health checks, Lab Health (Sentiment) from check-ins, Financial Reports (MRR Breakdown, Churn Report with Lead-confirmed churn / transfer events, Lab-wise MRR month by month with audit and Excel export) |
 
 **Not real yet:** Zoho Books sync (Collections simulates it), full Plan CRUD. Support & Tickets opens Flow, a separate tool.
 
@@ -105,6 +105,9 @@ tests in `tests/`, run against demo mode — first time: `npx playwright install
 - Churn and contraction are events in Financial Reports → Churn Report. A CSM's full churn is a request until a CSM Lead
   confirms it; then the lab is marked Churned and its MRR set to 0 (Reverse puts it back). Contractions never change MRR.
   A Churned lab stays listed but isn't counted in any lab count (Total / Parent / Child / Active / Inactive, clients).
+- A lab moved from CS to the Support team is a **Transfer** (Dec 2026, migration 0058), not a churn: same Lead confirmation, then the lab
+  is Transferred and its MRR 0 from the transfer date, but it never counts as revenue lost. Contractions from the CS months are logged
+  separately. Transferred labs are listed but not counted, like churned ones.
 - Financial Reports → Lab-wise MRR keeps one MRR figure per client per month (typed in INR or USD, converted at the ECB rate of the
   day it's saved and stored with it, every change audited). It never changes the lab's MRR on Lab Details.
 - Purchasing a feature (Priced or Trial) is recorded on the Expansion tab (`feature_purchases`) — never in Collections,

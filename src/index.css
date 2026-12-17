@@ -1164,6 +1164,10 @@ table.col-user-sized td:has(> input, > button, > select, > label), table.col-use
 .churn-insights b{color:var(--text);}
 .status-pill.churn-pill-churn{background:var(--bad-bg); color:var(--bad);}
 .status-Churned{background:var(--bad-bg); color:var(--bad);}
+/* Transferred to Support (Dec 17 2026): left the CS book but not lost — neutral grey, not red. */
+.status-Transferred, .status-pill.churn-pill-transfer{background:var(--surface-3); color:var(--text-dim); border:1px solid var(--border);}
+.churn-explain-transfer{background:var(--surface-2);}
+.churn-total-row td{border-top:2px solid var(--border); background:var(--surface-2);}
 .churn-timeline{display:grid; gap:10px;}
 .churn-tl-item{border:1px solid var(--border); border-left:3px solid var(--stg-exp-2); border-radius:8px; padding:10px 12px; background:var(--surface); font-size:12.5px;}
 .churn-tl-item:hover{background:var(--surface-2);}
