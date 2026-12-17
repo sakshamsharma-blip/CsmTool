@@ -19,10 +19,10 @@ export const UPDATE_SEGMENTS = {
   },
   account: {
     label: "Account",
-    sub: "MRR and invoices, plan, CSM, status and billing changes, churn and transfer requests / confirmations / contractions, payment reminders and feedback",
+    sub: "MRR and invoices, plan, CSM, status and billing changes, churn, contraction and transfer requests / confirmations, payment reminders and feedback",
     kinds: ["MRR Updated", "Invoice Uploaded", "Plan Changed", "Lab Reassigned", "Status Changed", "Billing Mode Changed",
       "Lab Churned", "Contraction Logged", "Churn Requested", "Churn Rejected", "Churn Reversed", "Churn Updated",
-      "Lab Transferred", "Transfer Requested", "Transfer Rejected", "Transfer Reversed", "Feedback Recorded", "Collections Reminder"],
+      "Contraction Requested", "Contraction Rejected", "Lab Transferred", "Transfer Requested", "Transfer Rejected", "Transfer Reversed", "Feedback Recorded", "Collections Reminder"],
   },
 };
 export const SEGMENT_KEYS = Object.keys(UPDATE_SEGMENTS);

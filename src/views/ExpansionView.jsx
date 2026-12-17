@@ -152,7 +152,7 @@ export default function ExpansionView({ labs: allLabs, modules, plans, viewer, i
   async function confirmStage({ comment, amount, isTrial, due, reason }) {
     const { target, from, to, lab } = pending;
     try {
-      const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId: idByName?.[lab?.csm], due, reason });
+      const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId: idByName?.[lab?.csm], due, reason, isLead: viewer.isHead });
       if (res.newMrr != null) onPatchLab?.(target.labId, { mrr: res.newMrr });
       setPending(null);
       await refresh();

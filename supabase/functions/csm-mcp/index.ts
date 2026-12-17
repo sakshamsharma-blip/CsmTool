@@ -436,7 +436,7 @@ function buildServer(db: Db) {
   })
 
   server.registerTool('churn_log', {
-    description: 'Churn and contraction events from Financial Reports → Churn Report (including features lost after purchase): effective date, type, category, previous / current MRR, MRR lost, reason, explanation, recovery, and confirmation (a full churn by a CSM is pending until a CSM Lead confirms it; only confirmed entries count in totals).',
+    description: 'Churn and contraction events from Financial Reports → Churn Report (including features lost after purchase): effective date, type, category, previous / current MRR, MRR lost, reason, explanation, recovery, and confirmation (every churn, contraction or transfer by a CSM is pending until a CSM Lead confirms it; only confirmed entries count in totals).',
     inputSchema: z.object({
       since: z.string().optional().describe('YYYY-MM-DD'),
       include_unconfirmed: z.boolean().optional().describe('Also list pending, rejected and reversed entries (default false: confirmed only)'),

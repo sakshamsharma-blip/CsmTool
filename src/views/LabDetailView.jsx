@@ -20,7 +20,7 @@ import { fetchAllVisits, fetchVisitById, updateVisit } from "../lib/visits";
 import { syncFollowupTaskForVisit, addTask, fmtTime } from "../lib/tasks";
 import { todayISO, dueDateFor, isCheckinDateAllowed, CHECKIN_DATE_MESSAGE } from "../lib/dates";
 import { computeSentimentHealth, HEALTH_BUCKET_COLORS } from "../lib/labHealth";
-import { fetchChurnLog, addChurnEvent, updateChurnEvent, confirmChurn, rejectChurn, reverseChurn, deleteChurnEvent, CONFIRMATION_LABEL, churnTypeLabel, isExit, savedMessage } from "../lib/churn";
+import { fetchChurnLog, addChurnEvent, updateChurnEvent, confirmChurn, rejectChurn, reverseChurn, deleteChurnEvent, CONFIRMATION_LABEL, churnTypeLabel, isExit, savedMessage, confirmMessage, updatedMessage } from "../lib/churn";
 import ChurnDrawer from "../components/ChurnDrawer";
 import { getCountryNames, getStatesForCountry } from "../lib/geography";
 import CityPicker from "../components/CityPicker";
@@ -737,18 +737,18 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
       Object.entries(res?.patches || {}).forEach(([id, p]) => onPatchLab?.(id, p));
       await loadChurnEvents();
       setChurnDrawer(null);
-      showToast(ok);
+      showToast(typeof ok === "function" ? ok(res) : ok);
     } catch (err) { showToast(`⚠ ${err.message}`); }
     finally { setChurnSaving(false); }
   }
   function handleChurnSave(form) {
-    if (churnDrawer?.event) return runChurn(() => updateChurnEvent(churnDrawer.event, form, churnCtx), "Entry updated.");
+    if (churnDrawer?.event) return runChurn(() => updateChurnEvent(churnDrawer.event, form, churnCtx), updatedMessage);
     // The lab's open Collections balance is kept on the entry as "outstanding at the time" (not when it's logged on a child lab).
     const dueAmount = form.labId !== lab.id ? 0 : labDueSummary(collItems, invoices, lab.creditDays).outstanding;
     return runChurn(() => addChurnEvent({ ...form, dueAmount }, churnCtx), savedMessage(form.churnType, viewer.isHead));
   }
-  const handleChurnConfirm = (e) => runChurn(() => confirmChurn(e, churnCtx), `${exitWord(e)} confirmed — the lab is now ${e.churnType} and its MRR 0.`);
-  const handleChurnReject = (e, reason) => runChurn(() => rejectChurn(e, reason, churnCtx), `${exitWord(e)} request rejected.`);
+  const handleChurnConfirm = (e) => runChurn(() => confirmChurn(e, churnCtx), confirmMessage(e));
+  const handleChurnReject = (e, reason) => runChurn(() => rejectChurn(e, reason, churnCtx), `${churnTypeLabel(e.churnType)} request rejected.`);
   function handleChurnReverse(e) {
     const note = window.prompt(`Reverse this ${exitWord(e).toLowerCase()}? The lab gets back its earlier status and its previous MRR. Add a note (optional):`, "");
     if (note === null) return;

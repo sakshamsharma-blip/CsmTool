@@ -256,7 +256,7 @@ export default function TasksView({ labs: allLabs, modules, plans, viewer, idByN
         await setParamStatus(target.labId, item.r, to, comment, csmId, { canStepBack: isHead, due });
         message = `${target.label}: ${from} → ${to}.`;
       } else {
-        const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason });
+        const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason, isLead: viewer.isHead });
         if (res.newMrr != null) onPatchLab?.(target.labId, { mrr: res.newMrr });
         message = res.message;
       }

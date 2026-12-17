@@ -558,7 +558,7 @@ export default function App() {
 
   // Unread "new tasks" count for the sidebar (the signed-in person's own tasks; cleared by opening Tasks).
   const newTaskCount = useNewTaskCount(idByName[myName], view === "tasks");
-  const inboxCounts = useInboxUnread(idByName[myName], true);
+  const inboxCounts = useInboxUnread(idByName[myName], true, viewer.isHead);
   useResizableTables(idByName[myName] || myName); // every table's columns can be dragged; widths kept per person, per browser
 
   if (SUPABASE_CONFIGURED && !authChecked) {
@@ -671,7 +671,7 @@ export default function App() {
             <InboxView labs={labs} modules={modules} viewer={viewer} idByName={idByName} onOpenLab={openLabDetail} showToast={showToast} counts={inboxCounts} onNavigate={navigate} />
           )}
           {view.startsWith("inbox-") && (
-            <InboxUpdatesView key={view} segment={view.slice(6)} labs={labs} modules={modules} viewer={viewer} idByName={idByName} onOpenLab={openLabDetail} showToast={showToast} counts={inboxCounts} onNavigate={navigate} />
+            <InboxUpdatesView key={view} segment={view.slice(6)} labs={labs} modules={modules} viewer={viewer} idByName={idByName} onOpenLab={openLabDetail} onPatchLab={handlePatchLab} showToast={showToast} counts={inboxCounts} onNavigate={navigate} />
           )}
           {view === "feedback" && (
             <FeedbackView labs={labs} modules={modules} viewer={viewer} idByName={idByName} onOpenLab={openLabDetail} showToast={showToast} />

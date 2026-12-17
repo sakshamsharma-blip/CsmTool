@@ -92,12 +92,25 @@ with the same context and follows the same rules. Read it fully before making ch
     Labs — also a Status filter option — and the lab page, with a banner) and nothing else changes. A **CSM Lead / Manager / Admin
     confirms** it (lab → `Churned`, red pill; MRR → 0, snapshot source `churn`) or **rejects** it with a reason; later a Lead can
     **Reverse** a confirmed churn (status back to `prev_status`, MRR back to the entry's previous MRR). A Lead's own churn is
-    confirmed straight away. **Contractions need no confirmation and never touch MRR.** The DB trigger `churn_log_lead_actions`
-    (0056) enforces the Lead-only steps; a confirmed churn can't be deleted (Reverse first). A Churned lab has no Change Status button.
+    confirmed straight away. **Contractions need a Lead's approval too** (decision Dec 17 2026, migration 0059): a plain CSM's
+    contraction — Lost after Purchase's included — is a request until a Lead confirms / rejects it; confirming changes nothing
+    else (contractions **never touch MRR**), there is no Reverse (a Lead deletes it), no pill on the lab, and a CSM who changes a
+    confirmed contraction's amounts / date / type / category sends it back for approval (recovery and explanation stay free). The 13
+    contractions logged before stay confirmed. The DB trigger `churn_log_lead_actions` (0056, replaced in 0058 / 0059) enforces the
+    Lead-only steps: every CSM insert must be pending, a CSM can't confirm / reject / reverse, and can't delete any confirmed entry;
+    a confirmed churn can't be deleted (Reverse first). A Churned lab has no Change Status button.
+  - **Approving from the Inbox** (Dec 17 2026, `components/ApprovalsPanel.jsx`): Inbox → Account (and the Account inbox on Financial
+    Reports) opens with **"Waiting for your approval"** for a Lead / Manager / Admin — every pending churn / contraction / transfer in
+    the inbox's scope, read live from `churn_log` (lab, type, category, MRR impact, date, requested by, reason), with **Approve**,
+    **Reject** (asks for a reason) and **Approve all** (a confirm box with the counts and the total MRR impact; carries on past a failed
+    one and names it). Clicking a row opens the same side panel as the Churn Report. A plain CSM sees their own requests there as
+    "Waiting for a CSM Lead" without buttons. The box shows only when something is waiting. The sidebar Inbox badge and the Account tab
+    count add the pending requests for a Lead (`useInboxUnread(…, isLead)`). New Lab History kinds Contraction Requested / Rejected go to
+    the Account inbox.
   - **Churning a parent** with child labs: "All labs" adds one Churned entry per child
     (`parent_event_id`), confirmed / rejected together. A child lab's churn is logged on the child itself. Picking a parent that has child labs **requires** "Which lab?" (decision Dec 4 2026): **All labs** (churn only — the parent + one entry per child), **the parent lab only**, or **one child lab** (the entry is logged on that child, with its MRR as Previous MRR); this replaced the Yes / No "Churn all of them too?" question. **The lab pickers offer only the person's own labs** (a CSM: their own; a Lead / Admin: the CSM picked in Team View, or every lab).
   - Entry points: "+ Add Churn / Contraction" on the report, "Log Churn / Contraction" and Change Status → Churned / Contraction on
-    the lab page. **Lost after Purchase** adds a confirmed Contraction on its own (`logLostAfterPurchase`, source
+    the lab page. **Lost after Purchase** adds a Contraction on its own (a request when a plain CSM did it) (`logLostAfterPurchase`, source
     `lost_after_purchase`, category Purchased Feature, the feature's monthly charge, the reason picked in the stage dialog + the
     comment); a trial / free feature adds nothing.
   - **Only confirmed events count** anywhere (`fetchChurnLog()` returns confirmed; `{ all: true }` adds pending / rejected /
@@ -108,7 +121,7 @@ with the same context and follows the same rules. Read it fully before making ch
     MRR Impact, Recovered MRR, Churn Rate = labs churned ÷ labs at the period start, Contraction Rate = contraction MRR ÷ MRR at
     the start via `openingMrrINR` from `lib/kpi.js`, Pending Confirmation — each vs the Compare With year; yearly and quarter-wise
     bar charts that click through; "What is Churn & Contraction?"; quick insights; latest entries), **Lab-wise Churn &
-    Contraction** (every entry, search / lab / type / status / reason filters — the Type filter narrows only this table, Event Type above narrows the whole report, CSV export, row → drawer, lab name → that lab's timeline),
+    Contraction** (every entry — Reporting Year also offers **All years** here only (Dec 17 2026) — search / lab / type / status / reason filters — the Type filter narrows only this table, Event Type above narrows the whole report, CSV export, row → drawer, lab name → that lab's timeline),
     **CSM Performance** (per CSM vs the compare year, a **Total** row with labs counted once and a **% of Total Loss** column = the CSM's
     total loss ÷ the team's — Dec 17 2026; click for month-wise, by-year, reasons and entries), **Reason Analysis**
     (donut + ranked table, click → its labs; contraction by category), **Historical Trends** (24 months, quarterly year vs year,
@@ -405,7 +418,7 @@ with the same context and follows the same rules. Read it fully before making ch
   dialog with a **required** comment, and every change is written to Lab History as a check-in-sourced
   entry and to the parameter's own history (`param_changes`). "Lost in Expansion" only records the outcome (and is not offered once a feature has been bought; a bought feature already at either Lost stage counts as lost — score 0, no charges/rollout). "Lost after Purchase" also asks for a **reason**
   (`CHURN_REASONS`) and adds the feature's charge (its purchase record on the Expansion tab — older purchases: the newest priced
-  Collections entry) to the Churn Report as a confirmed Contraction. It **doesn't change the lab's MRR** (Dec 4 2026).
+  Collections entry) to the Churn Report as a Contraction (a request for a Lead when a plain CSM did it). It **doesn't change the lab's MRR** (Dec 4 2026).
 - **Visits & Meetings = offline visits only** (type "Visit"). A past visit is logged to Lab
   History; a future one is *planned* as a task (`tasks.type = 'planned-visit'`, due on the visit
   date, owned by the lab's CSM). Calls/emails/WhatsApp/notes are logged only via Log Check-in.
@@ -554,8 +567,8 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Still conceptual / not real yet**: Zoho Books sync for Collections (currently simulated/
   manual), full Plan CRUD beyond toggling module/param membership. **Support & Tickets** is a sidebar link that opens
   Flow (https://creliohealthflow.vercel.app/, the CS ↔ Product escalation tracker) in a new tab.
-- Latest migration: `0058_lab_transfers.sql` (Transferred churn_log type, no-loss check, trigger covers transfers) — **applied Dec 17 2026**
-  0001–0058 are applied (0057 on Dec 16, 0058 on Dec 17 2026). After 0035 the RLS helpers are `private.current_profile_id()`, `private.is_lead_or_admin()`,
+- Latest migration: `0059_contraction_approval.sql` (trigger: every CSM entry incl. contractions is a request) — **applied Dec 17 2026**;
+  0001–0059 are applied (0057 on Dec 16, 0058 and 0059 on Dec 17 2026). After 0035 the RLS helpers are `private.current_profile_id()`, `private.is_lead_or_admin()`,
   `private.is_admin()` (not API-exposed) — new policies must call those, not `public.*`. Applied
   migrations are now listed in `supabase_migrations.schema_migrations` — when you run a new file, also add its row
   there (see the note at the top of 0026).

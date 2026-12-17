@@ -10,10 +10,12 @@ import { todayISO } from "./dates";
 //  - A full Churn by a plain CSM is a REQUEST (`pending`): the lab gets an amber "Churn pending" mark and nothing else
 //    changes. A CSM Lead / Manager / Admin confirms it (lab → Churned, MRR → 0), rejects it (with a reason), or later
 //    reverses a confirmed one (status and MRR go back). A Lead's own churn is confirmed straight away.
-//  - A Contraction is confirmed as soon as it's saved, and never changes the lab's MRR (MRR is only what the CSM types).
+//  - A Contraction by a plain CSM is a request too (decision Dec 17 2026, migration 0059), Lost after Purchase's included;
+//    confirming it changes nothing else — it never changes the lab's MRR (MRR is only what the CSM types).
 //  - Only confirmed events count in any total (Churn Report, Dashboard tiles, KPI Retention). Labs are counted once each;
 //    MRR adds up every event.
-// The database trigger in 0056 enforces the Lead-only steps.
+// The database trigger (0056, replaced in 0058 and 0059) enforces the Lead-only steps. Leads approve from the Churn Report
+// or from Inbox → Account ("Waiting for your approval").
 
 export const CHURN_TYPES = ["Churned", "Contraction", "Transferred"];
 export const churnTypeLabel = (t) => (t === "Churned" ? "Churn" : t === "Transferred" ? "Transfer" : "Contraction");
@@ -26,10 +28,17 @@ export const isExit = (t) => t === "Churned" || t === "Transferred";
 export const TRANSFER_TEAMS = ["Support"];
 // The toast after adding an entry (Churn Report and the lab page).
 export function savedMessage(type, isLead) {
-  if (type === "Contraction") return "Contraction logged.";
+  if (type === "Contraction") return isLead ? "Contraction logged." : "Contraction requested — a CSM Lead will confirm it.";
   const noun = type === "Transferred" ? "Transfer" : "Churn";
   return isLead ? `${noun} logged — the lab is now ${type} and its MRR 0.` : `${noun} requested — a CSM Lead will confirm it.`;
 }
+// The toast after a Lead confirms an entry.
+export function confirmMessage(e) {
+  return isExit(e.churnType) ? `${churnTypeLabel(e.churnType)} confirmed — the lab is now ${e.churnType} and its MRR 0.` : "Contraction confirmed — it now counts in the report.";
+}
+// The toast after editing an entry (`res` from updateChurnEvent): a CSM changing a confirmed contraction's numbers sends it
+// back for approval.
+export const updatedMessage = (res) => (res?.resent ? "Entry updated — sent back to a CSM Lead for approval." : "Entry updated.");
 const EXIT_STATUS = { Churned: "Churned", Transferred: "Transferred" };
 
 export const CHURN_CATEGORIES = [
@@ -212,6 +221,7 @@ function rowFromForm(f) {
 // Lab History wording for each step, by entry type.
 const WORDS = {
   Churned: { requested: "Churn Requested", done: "Lab Churned", rejected: "Churn Rejected", reversed: "Churn Reversed", noun: "Churn", lab: "Lab churned", status: "Churned" },
+  Contraction: { requested: "Contraction Requested", done: "Contraction Logged", rejected: "Contraction Rejected", reversed: "Churn Updated", noun: "Contraction", lab: "Contraction", status: null },
   Transferred: { requested: "Transfer Requested", done: "Lab Transferred", rejected: "Transfer Rejected", reversed: "Transfer Reversed", noun: "Transfer", lab: "Lab transferred to Support", status: "Transferred" },
 };
 const wordsOf = (t) => WORDS[t] || WORDS.Churned;
@@ -221,19 +231,20 @@ const wordsOf = (t) => WORDS[t] || WORDS.Churned;
 export async function addChurnEvent(form, { labsById, idByName, actorId, isLead }) {
   const lab = labsById[form.labId];
   const csmId = idByName?.[lab?.csm] || null;
-  const churn = isExit(form.churnType); // a full churn or a transfer: both need a Lead's confirmation
+  const churn = isExit(form.churnType); // a full churn or a transfer: the lab leaves the CS book once confirmed
   const w = wordsOf(form.churnType);
-  const confirmation = churn && !isLead ? "pending" : "confirmed";
+  // Every entry by a plain CSM waits for a Lead (contractions too since Dec 17 2026); a Lead's own is confirmed at once.
+  const confirmation = isLead ? "confirmed" : "pending";
   const base = {
     ...rowFromForm(form), lab_id: form.labId, csm_id: csmId, due_amount: Number(form.dueAmount) || 0,
     confirmation, source: "manual", created_by: actorId || null,
-    ...(confirmation === "confirmed" && churn ? { confirmed_by: actorId || null, confirmed_at: new Date().toISOString() } : {}),
+    ...(confirmation === "confirmed" ? { confirmed_by: actorId || null, confirmed_at: new Date().toISOString() } : {}),
   };
   const events = [];
   const patches = {};
   const main = await insertRow(base);
   events.push(main);
-  recordChange(main, "Created", churn ? (confirmation === "pending" ? `${w.noun} requested` : `${w.noun} logged and confirmed`) : "Contraction logged", null, actorId);
+  recordChange(main, "Created", confirmation === "pending" ? `${w.noun} requested` : `${w.noun} logged and confirmed`, null, actorId);
 
   const children = churn ? (form.childIds || []).map((id) => labsById[id]).filter(Boolean) : [];
   for (const c of children) {
@@ -251,7 +262,9 @@ export async function addChurnEvent(form, { labsById, idByName, actorId, isLead 
     const what = ev.churnType === "Transferred"
       ? `to ${ev.category || "Support"} on ${ev.effectiveDate} · MRR at transfer ${money(l, ev.previousMrr)}`
       : `${money(l, ev.mrrLost)} MRR${ev.reasonCategory ? ` · ${ev.reasonCategory}` : ""}`;
-    if (!churn) {
+    if (!churn && confirmation === "pending") {
+      activity(ev.labId, { kind: w.requested, title: `Contraction requested — ${ev.category || "Other"}: ${what}`, meta: `Waiting for a CSM Lead to confirm. ${churnWhy(ev)}`, csmId: actorId });
+    } else if (!churn) {
       activity(ev.labId, { kind: "Contraction Logged", title: `Contraction — ${ev.category || "Other"}: ${what}`, meta: churnWhy(ev), csmId: actorId });
     } else if (confirmation === "pending") {
       patches[ev.labId] = pendingPatch(ev.churnType);
@@ -301,7 +314,17 @@ export async function updateChurnEvent(event, form, { labsById, actorId, isLead 
     row.confirmation = isLead ? "confirmed" : "pending";
     if (isLead) { row.confirmed_by = actorId || null; row.confirmed_at = new Date().toISOString(); }
   }
-  if (becameContraction) { row.confirmation = "confirmed"; patches[event.labId] = clearPending; }
+  if (becameContraction) {
+    row.confirmation = isLead ? "confirmed" : "pending";
+    if (isLead) { row.confirmed_by = actorId || null; row.confirmed_at = new Date().toISOString(); }
+    patches[event.labId] = clearPending;
+  }
+  // A CSM changing a confirmed contraction's numbers sends it back to a Lead (database check in 0059); recovery and the
+  // explanation can be updated freely.
+  const NUMBERS = ["Type", "Effective date", "Previous MRR", "Current MRR", "MRR impact", "Category"];
+  const resent = !isLead && !becameContraction && event.churnType === "Contraction" && form.churnType === "Contraction"
+    && event.confirmation === "confirmed" && NUMBERS.some((k) => changes[k]);
+  if (resent) row.confirmation = "pending";
   // A pending churn turned into a pending transfer (or back): the lab's pending flag follows.
   if (!becameChurn && !becameContraction && event.confirmation === "pending" && form.churnType !== event.churnType) patches[event.labId] = { ...clearPending, ...pendingPatch(form.churnType) };
   let updated = await updateRow(event.id, row);
@@ -313,10 +336,11 @@ export async function updateChurnEvent(event, form, { labsById, actorId, isLead 
   } else if (becameChurn) patches[event.labId] = pendingPatch(form.churnType);
   const list = Object.entries(changes).map(([k, [a, b]]) => `${k}: ${a ?? "—"} → ${b ?? "—"}`).join("; ");
   if (list) {
-    recordChange(updated, "Edited", null, changes, actorId);
-    activity(event.labId, { kind: "Churn Updated", title: `${churnTypeLabel(updated.churnType)} entry edited`, meta: list, csmId: actorId });
+    recordChange(updated, "Edited", resent ? "Sent back for approval" : null, changes, actorId);
+    activity(event.labId, { kind: resent || (becameContraction && !isLead) ? "Contraction Requested" : "Churn Updated",
+      title: resent ? "Contraction changed — sent back for approval" : `${churnTypeLabel(updated.churnType)} entry edited`, meta: list, csmId: actorId });
   }
-  return { event: updated, patches };
+  return { event: updated, patches, resent };
 }
 
 // A Lead confirms a pending churn (and the child-lab churns logged with it). Returns { patches }.
@@ -325,6 +349,13 @@ export async function confirmChurn(event, { events, labsById, actorId }) {
   const patches = {};
   for (const ev of group) {
     const lab = labsById[ev.labId];
+    if (!isExit(ev.churnType)) {
+      // A contraction: it now counts in the report; nothing else about the lab changes.
+      await updateRow(ev.id, { confirmation: "confirmed", confirmed_by: actorId || null, confirmed_at: new Date().toISOString() });
+      recordChange(ev, "Confirmed", null, null, actorId);
+      activity(ev.labId, { kind: "Contraction Logged", title: `Contraction confirmed — ${ev.category || "Other"}: ${money(lab, ev.mrrLost)} MRR`, meta: churnWhy(ev), csmId: actorId });
+      continue;
+    }
     const { prevStatus, patch } = await applyChurnToLab(ev, lab, actorId);
     await updateRow(ev.id, { confirmation: "confirmed", confirmed_by: actorId || null, confirmed_at: new Date().toISOString(), prev_status: prevStatus });
     patches[ev.labId] = patch;
@@ -341,7 +372,7 @@ export async function rejectChurn(event, reason, { events, actorId }) {
   const patches = {};
   for (const ev of group) {
     await updateRow(ev.id, { confirmation: "rejected", reject_reason: reason, confirmed_by: actorId || null, confirmed_at: new Date().toISOString() });
-    patches[ev.labId] = clearPending;
+    if (isExit(ev.churnType)) patches[ev.labId] = clearPending;
     recordChange(ev, "Rejected", reason, null, actorId);
     const w = wordsOf(ev.churnType);
     activity(ev.labId, { kind: w.rejected, title: `${w.noun} request rejected`, meta: reason, csmId: actorId });
@@ -377,8 +408,9 @@ export async function reverseChurn(event, note, { events, labsById, actorId }) {
 }
 
 // Deletes an entry (a confirmed churn / transfer must be reversed first). A pending one's child-lab entries go with it.
-export async function deleteChurnEvent(event, { events, actorId }) {
+export async function deleteChurnEvent(event, { events, actorId, isLead }) {
   if (isExit(event.churnType) && event.confirmation === "confirmed") throw new Error(`Reverse this ${churnTypeLabel(event.churnType).toLowerCase()} before deleting it.`);
+  if (!isLead && event.confirmation === "confirmed") throw new Error("Only a CSM Lead can delete a confirmed entry.");
   const group = [event, ...events.filter((e) => e.parentEventId === event.id && !(isExit(e.churnType) && e.confirmation === "confirmed"))];
   const patches = {};
   for (const ev of group) {
@@ -388,24 +420,28 @@ export async function deleteChurnEvent(event, { events, actorId }) {
       if (error) throw error;
       if (!data || !data.length) throw new Error("The entry wasn't deleted — you may not have access to this lab.");
     }
-    if (ev.confirmation === "pending") patches[ev.labId] = clearPending;
+    if (ev.confirmation === "pending" && isExit(ev.churnType)) patches[ev.labId] = clearPending;
     activity(ev.labId, { kind: "Churn Updated", title: `${churnTypeLabel(ev.churnType)} entry deleted`, meta: `${ev.effectiveDate} · ${churnWhy(ev)}`, csmId: actorId });
   }
   return { patches };
 }
 
-// Lost after Purchase lands in the Churn Report on its own (decision Dec 4 2026): a confirmed Contraction of the feature's
-// monthly charge. It doesn't touch the lab's MRR. A feature with no charge (trial) adds nothing.
-export async function logLostAfterPurchase({ labId, label, moduleKey, paramName, amount, reasonCategory, comment, csmId, actorId, dueAmount = 0 }) {
+// Lost after Purchase lands in the Churn Report on its own (decision Dec 4 2026): a Contraction of the feature's monthly
+// charge — a request for a Lead to confirm when a plain CSM marked it lost (Dec 17 2026), confirmed at once for a Lead. It
+// doesn't touch the lab's MRR. A feature with no charge (trial) adds nothing.
+export async function logLostAfterPurchase({ labId, label, moduleKey, paramName, amount, reasonCategory, comment, csmId, actorId, isLead = false, dueAmount = 0 }) {
   if (!(amount > 0)) return null;
+  const confirmation = isLead ? "confirmed" : "pending";
   const ev = await insertRow({
     lab_id: labId, churn_type: "Contraction", churn_month: todayISO(), previous_mrr: amount, current_mrr: 0, mrr_lost: amount,
     due_amount: dueAmount, category: "Purchased Feature", reason_category: reasonCategory || null,
-    explanation: `Lost after purchase: ${label}${comment ? ` — ${comment}` : ""}`, confirmation: "confirmed", source: "lost_after_purchase",
+    explanation: `Lost after purchase: ${label}${comment ? ` — ${comment}` : ""}`, confirmation, source: "lost_after_purchase",
+    ...(isLead ? { confirmed_by: actorId || null, confirmed_at: new Date().toISOString() } : {}),
     module_key: moduleKey || null, param_name: paramName || null, csm_id: csmId || null, created_by: actorId || csmId || null,
   });
   recordChange(ev, "Created", "From Lost after Purchase", null, actorId || csmId);
-  activity(labId, { kind: "Contraction Logged", title: `Contraction — ${label} lost after purchase`, meta: `${amount.toLocaleString("en-IN")} a month · ${comment || ""}`, csmId: actorId || csmId });
+  activity(labId, { kind: isLead ? "Contraction Logged" : "Contraction Requested", title: `Contraction${isLead ? "" : " requested"} — ${label} lost after purchase`,
+    meta: `${amount.toLocaleString("en-IN")} a month${isLead ? "" : " · waiting for a CSM Lead to confirm"} · ${comment || ""}`, csmId: actorId || csmId });
   return ev;
 }
 

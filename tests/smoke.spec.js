@@ -796,3 +796,65 @@ test("Churn Report → CSM Performance: a Total row and each CSM's % of the tota
   await expect(total.locator("td").first()).toHaveText("Total");
   await expect(total.locator("td").nth(6)).toHaveText("100%");
 });
+
+test("Contraction approval: a CSM's contraction waits for a Lead, who approves it from Inbox → Account (details, then Approve all)", async ({ page }) => {
+  // A plain CSM logs a contraction — it's a request now.
+  await page.locator(".csm-switcher").selectOption("Suraj Todkar");
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.getByRole("button", { name: "+ Add Churn / Contraction / Transfer" }).click();
+  const drawer = page.locator(".drawer.show");
+  await drawer.getByRole("radio", { name: /Contraction/ }).click();
+  await drawer.getByLabel("Event Category").selectOption({ label: "Inventory Module" });
+  await drawer.locator(".ss-input").click();
+  await drawer.locator(".ss-input").fill("Medcis");
+  await page.getByRole("option", { name: /Medcis Group/ }).click();
+  await drawer.getByLabel("Current MRR").fill("30000");
+  await drawer.getByLabel("Reason").selectOption("Low Adoption");
+  await drawer.getByLabel("Detailed Explanation").fill("Stopped using inventory at the branches.");
+  await drawer.getByRole("button", { name: "Request Contraction" }).click();
+  await expect(page.getByText(/Contraction requested/)).toBeVisible();
+
+  // The CSM sees it waiting in their Account inbox, without buttons.
+  await page.evaluate(() => { location.hash = "#/inbox-account"; });
+  const mine = page.locator(".appr-card");
+  await expect(mine.getByText("Your requests waiting for a CSM Lead")).toBeVisible();
+  await expect(mine.locator("tr", { hasText: "Medcis Group" }).getByText("Waiting for a CSM Lead")).toBeVisible();
+  await expect(mine.getByRole("button", { name: "Approve" })).toHaveCount(0);
+
+  // A Lead sees every request (the contraction + the demo's pending churn), opens one for the details, then approves all.
+  await page.locator(".csm-switcher").selectOption("Rahul Barge");
+  await page.evaluate(() => { location.hash = "#/inbox-account"; });
+  const box = page.locator(".appr-card");
+  await expect(box.getByText("Waiting for your approval")).toBeVisible();
+  await expect(box.locator("tbody tr")).toHaveCount(2);
+  await box.locator("tr", { hasText: "Medcis Group" }).locator("td").nth(2).click();
+  const panel = page.locator(".drawer.show");
+  await expect(panel.getByText("Pending confirmation")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Confirm contraction" })).toBeVisible();
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  page.once("dialog", (d) => d.accept());
+  await box.getByRole("button", { name: "Approve all (2)" }).click();
+  await expect(page.getByText("2 requests approved.")).toBeVisible();
+  await expect(page.locator(".appr-card")).toHaveCount(0);
+
+  // Now it counts: Confirmed in the Churn Report's list. "All years" lists every year's entries.
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.locator(".churn-subtabs .tabbtn", { hasText: "Lab-wise" }).click();
+  await expect(page.locator(".churn-table tbody tr", { hasText: "Inventory Module" }).filter({ hasText: "Medcis Group" }).getByText("Confirmed")).toBeVisible();
+  const before = await page.locator(".churn-table tbody tr").count();
+  await page.getByLabel("Reporting Year").selectOption("all");
+  await expect(page.getByText(/Lab-wise Churn & Contraction — all years/)).toBeVisible();
+  expect(await page.locator(".churn-table tbody tr").count()).toBeGreaterThan(before);
+});
+
+test("Contraction approval: a Lead approves or rejects a single request from the inbox", async ({ page }) => {
+  await page.evaluate(() => { location.hash = "#/inbox-account"; });
+  const box = page.locator(".appr-card");
+  await expect(box.locator("tbody tr")).toHaveCount(1); // the demo's pending churn
+  page.once("dialog", (d) => d.accept("Lab is still active — spoke to the owner."));
+  await box.getByRole("button", { name: "Reject" }).click();
+  await expect(page.getByText(/Churn request rejected/)).toBeVisible();
+  await expect(page.locator(".appr-card")).toHaveCount(0);
+});

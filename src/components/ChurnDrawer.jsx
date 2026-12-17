@@ -122,12 +122,16 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
           <button className="drawer-close" onClick={onClose} aria-label="Close">&times;</button>
         </div>
         <div className="drawer-body">
-          {event && isExit(event.churnType) && (
+          {event && (isExit(event.churnType) || event.confirmation !== "confirmed") && (
             <div className={statusTone === "warn" ? "warn-banner" : "info-banner"} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <span style={{ flex: "1 1 220px" }}>
                 <b>{CONFIRMATION_LABEL[event.confirmation]}</b>
-                {event.confirmation === "pending" && ` — a CSM Lead confirms it before the lab is marked ${event.churnType} and its MRR set to 0.`}
-                {event.confirmation === "confirmed" && ` — the lab is ${event.churnType} and its MRR is 0${event.churnType === "Transferred" ? ` from ${fmtDay(event.effectiveDate)}` : ""}. Reverse puts back its status and the previous MRR.`}
+                {event.confirmation === "pending" && (isExit(event.churnType)
+                  ? ` — a CSM Lead confirms it before the lab is marked ${event.churnType} and its MRR set to 0.`
+                  : " — a CSM Lead confirms it before it counts in the report. The lab's MRR isn't changed either way.")}
+                {event.confirmation === "confirmed" && (isExit(event.churnType)
+                  ? ` — the lab is ${event.churnType} and its MRR is 0${event.churnType === "Transferred" ? ` from ${fmtDay(event.effectiveDate)}` : ""}. Reverse puts back its status and the previous MRR.`
+                  : " — counted in the report.")}
                 {event.confirmation === "rejected" && event.rejectReason && ` — ${event.rejectReason}`}
               </span>
               {isLead && event.confirmation === "pending" && !rejecting && (
@@ -136,7 +140,7 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
                   <button className="btn btn-ghost" disabled={saving} onClick={() => setRejecting(true)}>Reject</button>
                 </>
               )}
-              {isLead && event.confirmation === "confirmed" && (
+              {isLead && event.confirmation === "confirmed" && isExit(event.churnType) && (
                 <button className="btn btn-ghost" disabled={saving} onClick={() => onReverse(event)}>Reverse {churnTypeLabel(event.churnType).toLowerCase()}</button>
               )}
               {rejecting && (
@@ -316,14 +320,17 @@ export default function ChurnDrawer({ event, presetLabId, presetType, labs, labs
                 </div>
               </div>
             )}
+            {!isLead && event?.churnType === "Contraction" && event.confirmation === "confirmed" && (
+              <div className="hint" style={{ marginBottom: 8 }}>Changing the amounts, date or category sends this contraction back to a CSM Lead for approval. Recovery and the explanation can be updated freely.</div>
+            )}
             {error && <div style={{ color: "var(--bad)", fontSize: 12 }} role="alert">{error}</div>}
           </div>
         </div>
         <div className="drawer-foot">
-          {event && onDelete && !locked && <button className="btn btn-ghost" style={{ marginRight: "auto", color: "var(--bad)" }} disabled={saving} onClick={() => onDelete(event)}>Delete</button>}
+          {event && onDelete && !locked && (isLead || event.confirmation !== "confirmed") && <button className="btn btn-ghost" style={{ marginRight: "auto", color: "var(--bad)" }} disabled={saving} onClick={() => onDelete(event)}>Delete</button>}
           <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" disabled={saving} onClick={save}>
-            {saving ? "Saving…" : adding ? (churn && !isLead ? (transfer ? "Request Transfer" : "Request Churn") : "Save") : "Update"}
+            {saving ? "Saving…" : adding ? (!isLead ? (transfer ? "Request Transfer" : churn ? "Request Churn" : "Request Contraction") : "Save") : "Update"}
           </button>
         </div>
       </div>

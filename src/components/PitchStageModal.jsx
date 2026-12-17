@@ -103,7 +103,7 @@ export default function PitchStageModal({ target, fromStatus, toStatus, onClose,
       {isLostAfterPurchase && (
         <div className="warn-banner" style={{ marginTop: 12 }}>
           This feature's monthly charge (from its purchase record on the Expansion tab) goes to Financial Reports → Churn Report
-          as a Contraction, with this reason and comment — nothing more to enter. The lab's MRR isn't changed. A trial feature
+          as a Contraction, with this reason and comment — nothing more to enter (a CSM Lead confirms it before it counts). The lab's MRR isn't changed. A trial feature
           has no charge, so only the stage is recorded.
         </div>
       )}

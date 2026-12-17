@@ -26,6 +26,8 @@ export const ACTIVITY_ICONS = {
   "Contraction Logged": "📉",
   "Lab Transferred": "🔀",
   "Transfer Requested": "⏳",
+  "Contraction Requested": "⏳",
+  "Contraction Rejected": "↩️",
   "Transfer Rejected": "↩️",
   "Transfer Reversed": "↩️",
   Visit: "🧑‍💼",

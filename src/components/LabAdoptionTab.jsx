@@ -137,7 +137,7 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
   async function confirmPitch({ comment, amount, isTrial, due, reason }) {
     const { target, from, to } = pendingPitch;
     try {
-      const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason });
+      const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason, isLead: isHead });
       if (res.newMrr != null) onPatchLab?.(lab.id, { mrr: res.newMrr });
       setPendingPitch(null);
       await afterChange(res.message, to === "Purchased" || to === "Lost after Purchase");

@@ -159,10 +159,10 @@ export async function fetchFeatureCollectionsItems(labId, moduleKey, paramName) 
 }
 
 // "Lost after Purchase": records the stage (with the comment, logged like every stage change), marks the purchase lost,
-// and adds a confirmed Contraction of the feature's monthly charge to the Churn Report (decision Dec 4 2026 — the CSM
+// and adds a Contraction (a request for a Lead when a plain CSM did it, Dec 17 2026) of the feature's monthly charge to the Churn Report (decision Dec 4 2026 — the CSM
 // does nothing more). The lab's MRR is NOT changed: MRR is only what the CSM types in. A trial / free feature has no
 // charge, so only the stage is recorded. Returns { lostAmount }.
-export async function markLostAfterPurchase(target, { csmId, comment, from, reason }) {
+export async function markLostAfterPurchase(target, { csmId, comment, from, reason, isLead }) {
   const { labId, moduleKey, paramName, level, label } = target;
   const opts = { comment, from, label };
   if (level === "module") await setModulePitchStatus(labId, moduleKey, "Lost after Purchase", csmId, opts);
@@ -181,7 +181,7 @@ export async function markLostAfterPurchase(target, { csmId, comment, from, reas
   if (!lostAmount) return { lostAmount: 0 };
   await logLostAfterPurchase({
     labId, label, moduleKey, paramName: level === "param" ? paramName : null, amount: lostAmount, reasonCategory: reason,
-    comment: (comment || "").trim(), csmId, dueAmount,
+    comment: (comment || "").trim(), csmId, dueAmount, isLead,
   });
   return { lostAmount };
 }
@@ -190,7 +190,7 @@ export async function markLostAfterPurchase(target, { csmId, comment, from, reas
 // the three screens can never drift apart. `target` = { labId, moduleKey, paramName, level, label,
 // existingParamState, region }. Returns { newMrr, message } — newMrr is set only when the lab's MRR changed.
 // `due` (optional) = due date for the item's task when it is (still) under way.
-export async function applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason }) {
+export async function applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason, isLead }) {
   const isParam = target.level !== "module";
   const item = { labId: target.labId, moduleKey: target.moduleKey, paramName: target.paramName, actorId: csmId };
   if (to === "Purchased") {
@@ -204,12 +204,12 @@ export async function applyPitchStageChange(target, { from, to, comment, amount,
   }
   if (to === "Lost after Purchase") {
     if (isParam) await closeItemTasks(target.labId, target.moduleKey, target.paramName, csmId).catch((err) => console.error(err));
-    const { lostAmount } = await markLostAfterPurchase(target, { csmId, comment, from, reason });
+    const { lostAmount } = await markLostAfterPurchase(target, { csmId, comment, from, reason, isLead });
     const sym = target.region === "ROW" ? "$" : "₹";
     return {
       newMrr: null,
       message: lostAmount
-        ? `${target.label} lost — ${sym}${lostAmount.toLocaleString("en-IN")}/month added to the Churn Report as a Contraction.`
+        ? `${target.label} lost — ${sym}${lostAmount.toLocaleString("en-IN")}/month added to the Churn Report as a Contraction${isLead ? "" : " — waiting for a CSM Lead to confirm"}.`
         : `${target.label} marked Lost after Purchase (no priced charge on record, so nothing goes to the Churn Report).`,
     };
   }

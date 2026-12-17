@@ -122,7 +122,7 @@ export default function PortfolioView({ labs: allLabs, modules, plans, viewer, i
     const { target: t, from, to } = pending;
     try {
       const lab = labsById[t.labId];
-      const res = await applyPitchStageChange(t, { from, to, comment, amount, isTrial, csmId: idByName[lab?.csm], due, reason });
+      const res = await applyPitchStageChange(t, { from, to, comment, amount, isTrial, csmId: idByName[lab?.csm], due, reason, isLead: viewer.isHead });
       if (res.newMrr != null) onPatchLab?.(t.labId, { mrr: res.newMrr });
       setPending(null);
       showToast(res.message);

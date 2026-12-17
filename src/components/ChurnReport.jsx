@@ -20,7 +20,7 @@ import { fetchAllMrrSnapshots } from "../lib/labs";
 import { openingMrrINR } from "../lib/kpi";
 import {
   fetchChurnLog, ensureDemoChurn, addChurnEvent, updateChurnEvent, confirmChurn, rejectChurn, reverseChurn, deleteChurnEvent,
-  churnTotals, transferTotals, savedMessage, churnTypeLabel, churnWhy, quarterOf, isCounted, isExit, CHURN_REASONS, CONFIRMATION_LABEL,
+  churnTotals, transferTotals, savedMessage, confirmMessage, updatedMessage, churnTypeLabel, churnWhy, quarterOf, isCounted, isExit, CHURN_REASONS, CONFIRMATION_LABEL,
 } from "../lib/churn";
 
 const C_CHURN = "var(--stg-plan-2)";
@@ -124,6 +124,10 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
   const [search, setSearch] = useSessionState("reports.churnSearch", "");
   const [fReason, setFReason] = useSessionState("reports.churnReason", "");
   const [fRowType, setFRowType] = useSessionState("reports.churnRowType", ""); // the Lab-wise table's own Type filter
+  // "All years" in Reporting Year — offered on the Lab-wise tab only, where it lists every year's entries (Dec 17 2026).
+  // The other tabs always need one year to compare, so they keep using `year`.
+  const [listAll, setListAll] = useSessionState("reports.churnAllYears", false);
+  const allYears = listAll && tab === "labwise";
   const [pickedCsm, setPickedCsm] = useSessionState("reports.churnCsm", "");
 
   const [events, setEvents] = useState([]);
@@ -191,7 +195,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
 
   function openLabwise(patch = {}) {
     if (patch.quarter !== undefined) setQuarter(patch.quarter);
-    if (patch.year !== undefined) setYear(patch.year);
+    if (patch.year !== undefined) { setYear(patch.year); setListAll(false); }
     if (patch.type !== undefined) setFType(patch.type);
     if (patch.status !== undefined) setFStatus(patch.status);
     if (patch.reason !== undefined) setFReason(patch.reason);
@@ -202,15 +206,15 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
   function applyPatches(patches) { Object.entries(patches || {}).forEach(([id, p]) => onPatchLab?.(id, p)); }
   async function run(fn, ok) {
     setSaving(true);
-    try { const res = await fn(); applyPatches(res?.patches); await load(); setDrawer(null); showToast(ok); }
+    try { const res = await fn(); applyPatches(res?.patches); await load(); setDrawer(null); showToast(typeof ok === "function" ? ok(res) : ok); }
     catch (err) { showToast(`⚠ ${err.message}`); }
     finally { setSaving(false); }
   }
   const ctx = { labsById, idByName, actorId, isLead, events };
   const onSave = (form) => (drawer?.event
-    ? run(() => updateChurnEvent(drawer.event, form, ctx), "Entry updated.")
+    ? run(() => updateChurnEvent(drawer.event, form, ctx), updatedMessage)
     : run(() => addChurnEvent(form, ctx), savedMessage(form.churnType, isLead)));
-  const onConfirm = (e) => run(() => confirmChurn(e, ctx), `${churnTypeLabel(e.churnType)} confirmed — the lab is now ${e.churnType} and its MRR 0.`);
+  const onConfirm = (e) => run(() => confirmChurn(e, ctx), confirmMessage(e));
   const onReject = (e, reason) => run(() => rejectChurn(e, reason, ctx), `${churnTypeLabel(e.churnType)} request rejected.`);
   const onReverse = (e) => {
     const note = window.prompt(`Reverse this ${churnTypeLabel(e.churnType).toLowerCase()}? The lab gets back its earlier status and its previous MRR. Add a note (optional):`, "");
@@ -226,7 +230,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
   if (error) return <div className="error-banner">Couldn't load the churn report — {error}</div>;
 
   const years = [...new Set([thisYear, thisYear - 1, thisYear - 2, ...events.map((e) => Number(e.effectiveDate.slice(0, 4)))])].sort((a, b) => b - a);
-  const filtersActive = !!(quarter || fType || year !== thisYear || compareYear !== thisYear - 1);
+  const filtersActive = !!(quarter || fType || year !== thisYear || compareYear !== thisYear - 1 || allYears);
 
   // ---- shared pieces ----
   const yearItems = [year - 2, year - 1, year].map((y) => {
@@ -257,7 +261,10 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
   const filterRow = (
     <div className="filters" style={{ alignItems: "center" }}>
       <label className="churn-flt">Reporting Year
-        <select className="dash-select" value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Reporting Year">{years.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+        <select className="dash-select" value={allYears ? "all" : year} onChange={(e) => { if (e.target.value === "all") setListAll(true); else { setYear(Number(e.target.value)); setListAll(false); } }} aria-label="Reporting Year">
+          {tab === "labwise" && <option value="all">All years</option>}
+          {years.map((y) => <option key={y} value={y}>{y}</option>)}
+        </select>
       </label>
       <label className="churn-flt">Compare With
         <select className="dash-select" value={compareYear} onChange={(e) => setCompareYear(Number(e.target.value))} aria-label="Compare With">{years.filter((y) => y !== year).map((y) => <option key={y} value={y}>{y}</option>)}</select>
@@ -268,7 +275,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
       <label className="churn-flt">Event Type
         <select className="dash-select" value={fType} onChange={(e) => setFType(e.target.value)} aria-label="Event Type"><option value="">All</option><option value="Churned">Churn</option><option value="Contraction">Contraction</option><option value="Transferred">Transfer</option></select>
       </label>
-      <ClearFilters active={filtersActive} onClear={() => { setYear(thisYear); setCompareYear(thisYear - 1); setQuarter(""); setFType(""); }} />
+      <ClearFilters active={filtersActive} onClear={() => { setYear(thisYear); setCompareYear(thisYear - 1); setQuarter(""); setFType(""); setListAll(false); }} />
       <button className="btn btn-primary" style={{ marginLeft: "auto" }} onClick={() => setDrawer({ adding: true })}>+ Add Churn / Contraction / Transfer</button>
     </div>
   );
@@ -298,7 +305,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
             <ChurnTile tone="good" label="Recovered MRR" value={fmtAmount(cur.recoveredMrr)} sub={`${cur.recoveredCount} recovered · vs ${fullUSD(prev.recoveredMrr)}`} />
             <ChurnTile label="Churn Rate" value={rCur.churnRate == null ? "—" : `${rCur.churnRate.toFixed(1)}%`} sub={<>of {rCur.opening} labs at the start · {compareYear}: {rPrev.churnRate == null ? "—" : `${rPrev.churnRate.toFixed(1)}%`}</>} />
             <ChurnTile label="Contraction Rate" value={rCur.contractionRate == null ? "—" : `${rCur.contractionRate.toFixed(1)}%`} sub={<>of MRR at the start · {compareYear}: {rPrev.contractionRate == null ? "—" : `${rPrev.contractionRate.toFixed(1)}%`}</>} />
-            <ChurnTile tone={pendingCount ? "warn" : ""} label="Pending Confirmation" value={pendingCount} sub={pendingCount ? (isLead ? "Churn / transfer requests to confirm or reject" : "Waiting for a CSM Lead") : "Nothing waiting"} onClick={pendingCount ? () => openLabwise({ status: "pending" }) : undefined} />
+            <ChurnTile tone={pendingCount ? "warn" : ""} label="Pending Confirmation" value={pendingCount} sub={pendingCount ? (isLead ? "Churn / contraction / transfer requests to confirm or reject" : "Waiting for a CSM Lead") : "Nothing waiting"} onClick={pendingCount ? () => openLabwise({ status: "pending" }) : undefined} />
             {(() => { const t = transfersIn(win), tp = transfersIn(cmpWin); return (
               <ChurnTile label="Transferred to Support" value={t.labs} onClick={() => openLabwise({ type: "Transferred", status: "confirmed" })}
                 sub={<>MRR at transfer {fmtAmount(t.mrr)} · not a loss · {compareYear}: {tp.labs}</>} />
@@ -346,7 +353,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
       {tab === "labwise" && (() => {
         const q = search.trim().toLowerCase();
         const rows = typed
-          .filter((e) => (fStatus === "pending" ? e.confirmation === "pending" : inWin(e, win)))
+          .filter((e) => (fStatus === "pending" ? e.confirmation === "pending" : allYears ? !quarter || quarterOf(e.effectiveDate) === quarter : inWin(e, win)))
           .filter((e) => !fStatus || e.confirmation === fStatus)
           .filter((e) => !fLab || e.labId === fLab)
           .filter((e) => !fReason || (e.reasonCategory || "Not set") === fReason)
@@ -377,8 +384,8 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
               <ClearFilters active={!!(search || fLab || fStatus || fReason || fRowType)} onClear={() => { setSearch(""); setFLab(""); setFStatus(""); setFReason(""); setFRowType(""); }} />
               <button className="btn btn-ghost" style={{ marginLeft: "auto" }} onClick={csv}>⬇ Export</button>
             </div>
-            {fStatus === "pending" && <div className="info-banner">Showing every churn waiting for confirmation, whatever its date.{isLead ? " Open one to confirm or reject it." : ""}</div>}
-            <EventTable title={`Lab-wise Churn & Contraction (${new Set(rows.map((e) => e.labId)).size} labs, ${rows.length} entries)`} rows={rows} labsById={labsById} csmOf={csmOf}
+            {fStatus === "pending" && <div className="info-banner">Showing every request waiting for confirmation, whatever its date.{isLead ? " Open one to confirm or reject it." : ""}</div>}
+            <EventTable title={`Lab-wise Churn & Contraction${allYears ? " — all years" : ""} (${new Set(rows.map((e) => e.labId)).size} labs, ${rows.length} entries)`} rows={rows} labsById={labsById} csmOf={csmOf}
               onRow={(e) => setDrawer({ event: e })} onLab={setTimelineLab} paged />
           </>
         );
@@ -542,7 +549,7 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
 
 function StatusPill({ e }) {
   const cls = e.confirmation === "pending" ? "status-AtRisk" : e.confirmation === "confirmed" ? "status-Active" : "status-Inactive";
-  return <span className={`status-pill ${cls}`}>{isExit(e.churnType) || e.confirmation !== "confirmed" ? CONFIRMATION_LABEL[e.confirmation] : "Logged"}</span>;
+  return <span className={`status-pill ${cls}`}>{CONFIRMATION_LABEL[e.confirmation]}</span>;
 }
 function TypePill({ e }) {
   const cls = e.churnType === "Churned" ? "churn-pill-churn" : e.churnType === "Transferred" ? "churn-pill-transfer" : "status-AtRisk";
