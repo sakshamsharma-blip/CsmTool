@@ -149,7 +149,7 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
 
       {tab === "inbox" ? (
         <div style={{ marginTop: 16 }}>
-          <InboxUpdatesView embedded segment="account" labs={allLabs} modules={modules} viewer={viewer} idByName={idByName} onOpenLab={onOpenLab} onPatchLab={onPatchLab} showToast={showToast} />
+          <InboxUpdatesView embedded segment="account" labs={allLabs} modules={modules} viewer={viewer} idByName={idByName} onOpenLab={onOpenLab} showToast={showToast} />
         </div>
       ) : (
         <div style={{ marginTop: 16 }}>

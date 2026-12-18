@@ -49,7 +49,7 @@ export async function markUnread(profileId, visitId) {
 // whenever something is marked read. Returns { checkins, adoption, expansion, account, total }.
 const NO_COUNTS = { checkins: 0, adoption: 0, expansion: 0, account: 0, approvals: 0, total: 0 };
 // `isLead`: a CSM Lead / Manager / Admin also counts the churn / contraction / transfer requests waiting for approval
-// (Inbox → Account's "Waiting for your approval", Dec 17 2026) — in the Account count and the total.
+// (Inbox → Approvals, Dec 17 2026) — the Approvals tab count, and in the total.
 export function useInboxUnread(profileId, enabled, isLead = false) {
   const [counts, setCounts] = useState(NO_COUNTS);
   const load = useCallback(async () => {
@@ -69,9 +69,9 @@ export function useInboxUnread(profileId, enabled, isLead = false) {
     } catch { /* inboxes not set up yet (migration 0054) — leave at 0 */ }
     if (isLead) {
       const { count, error } = await supabase.from("churn_log").select("id", { count: "exact", head: true }).eq("confirmation", "pending").is("parent_event_id", null);
-      if (!error) { next.approvals = count || 0; next.account += next.approvals; }
+      if (!error) next.approvals = count || 0;
     }
-    next.total = next.checkins + next.adoption + next.expansion + next.account;
+    next.total = next.checkins + next.adoption + next.expansion + next.account + next.approvals;
     setCounts(next);
   }, [profileId, enabled, isLead]);
   useEffect(() => {

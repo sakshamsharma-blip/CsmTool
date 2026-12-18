@@ -11,7 +11,6 @@ import ScopeToggle from "../components/ScopeToggle";
 import SearchSelect from "../components/SearchSelect";
 import ClearFilters from "../components/ClearFilters";
 import InboxTabs from "../components/InboxTabs";
-import ApprovalsPanel from "../components/ApprovalsPanel";
 
 // Sidebar → Inbox → Adoption / Expansion / Account (decision Nov 27 2026): each its own inbox, read from Lab History
 // (lib/inboxUpdates.js). Same shape as Check-ins & Visits: grouped by lab, newest first, read per person (activity_reads,
@@ -33,7 +32,7 @@ const fmtWhen = (iso) => {
 const fmtFull = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "");
 const NOUN = { adoption: "adoption update", expansion: "expansion update", account: "account update" };
 
-export default function InboxUpdatesView({ segment, embedded = false, labs: allLabs, modules = [], viewer, idByName, onOpenLab, onPatchLab, showToast, counts, onNavigate }) {
+export default function InboxUpdatesView({ segment, embedded = false, labs: allLabs, modules = [], viewer, idByName, onOpenLab, showToast, counts, onNavigate }) {
   const seg = UPDATE_SEGMENTS[segment];
   const { isHead, scope, setScope, csmFilter, setCsmFilter, teamNames, scopeCsm, teamAll, labType, setLabType } = useScopedCsm(viewer, `inbox-${segment}`);
   const labs = useMemo(() => filterLabsByLabType(allLabs, labType), [allLabs, labType]);
@@ -132,7 +131,6 @@ export default function InboxUpdatesView({ segment, embedded = false, labs: allL
       {!embedded && <InboxTabs view={`inbox-${segment}`} counts={counts} onNavigate={onNavigate} />}
       {error && <div className="error-banner">{error}</div>}
       <ScopeToggle isHead={isHead} scope={scope} setScope={setScope} csmFilter={csmFilter} setCsmFilter={setCsmFilter} csmNames={teamNames} labType={labType} setLabType={setLabType} />
-      {segment === "account" && <ApprovalsPanel allLabs={allLabs} labIds={scopedIds} viewer={viewer} idByName={idByName} onOpenLab={onOpenLab} onPatchLab={onPatchLab} showToast={showToast} />}
 
       <div className="filters">
         <input className="ts-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={segment === "account" ? "Search lab, change, person…" : "Search lab, parameter, module…"} aria-label="Search" />

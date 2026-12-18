@@ -797,7 +797,7 @@ test("Churn Report → CSM Performance: a Total row and each CSM's % of the tota
   await expect(total.locator("td").nth(6)).toHaveText("100%");
 });
 
-test("Contraction approval: a CSM's contraction waits for a Lead, who approves it from Inbox → Account (details, then Approve all)", async ({ page }) => {
+test("Contraction approval: a CSM's contraction waits for a Lead, who approves it from Inbox → Approvals (details, then Approve all)", async ({ page }) => {
   // A plain CSM logs a contraction — it's a request now.
   await page.locator(".csm-switcher").selectOption("Suraj Todkar");
   await nav(page, "Financial Reports");
@@ -815,28 +815,34 @@ test("Contraction approval: a CSM's contraction waits for a Lead, who approves i
   await drawer.getByRole("button", { name: "Request Contraction" }).click();
   await expect(page.getByText(/Contraction requested/)).toBeVisible();
 
-  // The CSM sees it waiting in their Account inbox, without buttons.
-  await page.evaluate(() => { location.hash = "#/inbox-account"; });
-  const mine = page.locator(".appr-card");
-  await expect(mine.getByText("Your requests waiting for a CSM Lead")).toBeVisible();
-  await expect(mine.locator("tr", { hasText: "Medcis Group" }).getByText("Waiting for a CSM Lead")).toBeVisible();
-  await expect(mine.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  // The CSM sees it waiting on Inbox → Approvals, without buttons.
+  await nav(page, "Inbox");
+  await page.getByRole("tab", { name: /Approvals/ }).click();
+  await expect(page).toHaveURL(/#\/inbox-approvals$/);
+  await expect(page.getByText("Your requests waiting for a CSM Lead")).toBeVisible();
+  await expect(page.locator(".appr-item", { hasText: "Medcis Group" }).getByText("Waiting for a CSM Lead")).toBeVisible();
+  await expect(page.locator(".appr-item").getByRole("button", { name: "Approve" })).toHaveCount(0);
 
   // A Lead sees every request (the contraction + the demo's pending churn), opens one for the details, then approves all.
   await page.locator(".csm-switcher").selectOption("Rahul Barge");
-  await page.evaluate(() => { location.hash = "#/inbox-account"; });
-  const box = page.locator(".appr-card");
-  await expect(box.getByText("Waiting for your approval")).toBeVisible();
-  await expect(box.locator("tbody tr")).toHaveCount(2);
-  await box.locator("tr", { hasText: "Medcis Group" }).locator("td").nth(2).click();
+  await page.evaluate(() => { location.hash = "#/inbox-approvals"; });
+  await expect(page.getByText("Waiting for your approval")).toBeVisible();
+  await expect(page.locator(".appr-item")).toHaveCount(2);
+  // Every detail is on the card: category, previous / current MRR, reason, the explanation.
+  const card = page.locator(".appr-item", { hasText: "Medcis Group" });
+  await expect(card).toContainText("Inventory Module");
+  await expect(card).toContainText("Low Adoption");
+  await expect(card).toContainText("Stopped using inventory at the branches.");
+  await card.getByRole("button", { name: "View full details" }).click();
   const panel = page.locator(".drawer.show");
   await expect(panel.getByText("Pending confirmation")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Confirm contraction" })).toBeVisible();
   await panel.getByRole("button", { name: "Cancel" }).click();
   page.once("dialog", (d) => d.accept());
-  await box.getByRole("button", { name: "Approve all (2)" }).click();
+  await page.getByRole("button", { name: "Approve all (2)" }).click();
   await expect(page.getByText("2 requests approved.")).toBeVisible();
-  await expect(page.locator(".appr-card")).toHaveCount(0);
+  await expect(page.locator(".appr-item")).toHaveCount(0);
+  await expect(page.getByText(/Nothing waiting for your approval/)).toBeVisible();
 
   // Now it counts: Confirmed in the Churn Report's list. "All years" lists every year's entries.
   await nav(page, "Financial Reports");
@@ -850,11 +856,10 @@ test("Contraction approval: a CSM's contraction waits for a Lead, who approves i
 });
 
 test("Contraction approval: a Lead approves or rejects a single request from the inbox", async ({ page }) => {
-  await page.evaluate(() => { location.hash = "#/inbox-account"; });
-  const box = page.locator(".appr-card");
-  await expect(box.locator("tbody tr")).toHaveCount(1); // the demo's pending churn
+  await page.evaluate(() => { location.hash = "#/inbox-approvals"; });
+  await expect(page.locator(".appr-item")).toHaveCount(1); // the demo's pending churn
   page.once("dialog", (d) => d.accept("Lab is still active — spoke to the owner."));
-  await box.getByRole("button", { name: "Reject" }).click();
+  await page.locator(".appr-item").getByRole("button", { name: "Reject" }).click();
   await expect(page.getByText(/Churn request rejected/)).toBeVisible();
-  await expect(page.locator(".appr-card")).toHaveCount(0);
+  await expect(page.locator(".appr-item")).toHaveCount(0);
 });

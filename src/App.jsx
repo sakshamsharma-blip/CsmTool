@@ -39,6 +39,7 @@ import LogCheckinView from "./views/LogCheckinView";
 import CheckinsView from "./views/CheckinsView";
 import InboxView from "./views/InboxView";
 import InboxUpdatesView from "./views/InboxUpdatesView";
+import ApprovalsView from "./views/ApprovalsView";
 import { useInboxUnread } from "./lib/inbox";
 import { useFloatingTableHeads } from "./lib/useFloatingTableHeads";
 import { useResizableTables } from "./lib/useResizableTables";
@@ -46,7 +47,7 @@ import PasswordRecoveryScreen from "./components/PasswordRecoveryScreen";
 
 // ---- address-bar routing: "#/<screen>", "#/lab/<lab id>/<tab>", "#/lab/<lab id>/<tab>/log-checkin" ----
 const ROUTE_VIEWS = ["list", "dashboard", "portfolio", "collections", "expansion", "tasks", "visits", "adoption", "adoption-template", "kpi",
-  "reports", "feedback", "resources", "csm-setup", "checkins", "inbox", "inbox-adoption", "inbox-expansion", "inbox-account"];
+  "reports", "feedback", "resources", "csm-setup", "checkins", "inbox", "inbox-adoption", "inbox-expansion", "inbox-account", "inbox-approvals"];
 function parseHash() {
   const parts = (window.location.hash || "").replace(/^#\/?/, "").split("/").filter(Boolean).map((p) => {
     try { return decodeURIComponent(p); } catch { return p; }
@@ -670,7 +671,10 @@ export default function App() {
           {view === "inbox" && (
             <InboxView labs={labs} modules={modules} viewer={viewer} idByName={idByName} onOpenLab={openLabDetail} showToast={showToast} counts={inboxCounts} onNavigate={navigate} />
           )}
-          {view.startsWith("inbox-") && (
+          {view === "inbox-approvals" && (
+            <ApprovalsView labs={labs} viewer={viewer} idByName={idByName} onOpenLab={openLabDetail} onPatchLab={handlePatchLab} showToast={showToast} counts={inboxCounts} onNavigate={navigate} />
+          )}
+          {view.startsWith("inbox-") && view !== "inbox-approvals" && (
             <InboxUpdatesView key={view} segment={view.slice(6)} labs={labs} modules={modules} viewer={viewer} idByName={idByName} onOpenLab={openLabDetail} onPatchLab={handlePatchLab} showToast={showToast} counts={inboxCounts} onNavigate={navigate} />
           )}
           {view === "feedback" && (

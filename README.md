@@ -105,7 +105,7 @@ tests in `tests/`, run against demo mode — first time: `npx playwright install
 - Churn and contraction are events in Financial Reports → Churn Report. A CSM's full churn is a request until a CSM Lead
   confirms it; then the lab is marked Churned and its MRR set to 0 (Reverse puts it back). A CSM's contraction is a request too
   (Dec 2026, migration 0059) and counts once confirmed; contractions never change MRR. Leads approve from the Churn Report or
-  Inbox → Account → "Waiting for your approval" (Approve, Reject, Approve all).
+  Inbox → Approvals (a card per request with its details; Approve, Reject, Approve all).
   A Churned lab stays listed but isn't counted in any lab count (Total / Parent / Child / Active / Inactive, clients).
 - A lab moved from CS to the Support team is a **Transfer** (Dec 2026, migration 0058), not a churn: same Lead confirmation, then the lab
   is Transferred and its MRR 0 from the transfer date, but it never counts as revenue lost. Contractions from the CS months are logged

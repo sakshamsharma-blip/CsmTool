@@ -20,8 +20,8 @@ const LIVE_NAV = [
   { key: "tasks", icon: "tasks", color: "purple", label: "Tasks" },
   { key: "visits", icon: "visits", color: "pink", label: "Visits & Meetings" },
   { key: "checkins", icon: "checkins", color: "teal", label: "Check-ins" },
-  // One item (decision Nov 27 2026): the four inboxes (Check-ins & Visits, Adoption, Expansion, Account) are tabs on the page.
-  { key: "inbox", icon: "inbox", color: "sky", label: "Inbox", alsoActive: ["inbox-adoption", "inbox-expansion", "inbox-account"] },
+  // One item (decision Nov 27 2026): the inboxes (Check-ins & Visits, Adoption, Expansion, Account, Approvals) are tabs on the page.
+  { key: "inbox", icon: "inbox", color: "sky", label: "Inbox", alsoActive: ["inbox-adoption", "inbox-expansion", "inbox-account", "inbox-approvals"] },
   { key: "adoption", icon: "adoption", color: "sky", label: "Adoption", alsoActive: ["adoption-template"] },
   { key: "kpi", icon: "kpi", color: "red", label: "KPI Management" },
   { key: "reports", icon: "reports", color: "success", label: "Financial Reports" },

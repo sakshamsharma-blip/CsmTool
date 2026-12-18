@@ -5,6 +5,8 @@ const INBOX_VIEWS = [
   ["inbox-adoption", "adoption", "Adoption"],
   ["inbox-expansion", "expansion", "Expansion"],
   ["inbox-account", "account", "Account"],
+  // Churn / contraction / transfer requests waiting for a CSM Lead (Dec 17 2026); the count is what's waiting.
+  ["inbox-approvals", "approvals", "Approvals"],
 ];
 
 export default function InboxTabs({ view, counts = {}, onNavigate }) {

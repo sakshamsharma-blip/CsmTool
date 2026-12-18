@@ -99,13 +99,14 @@ with the same context and follows the same rules. Read it fully before making ch
     contractions logged before stay confirmed. The DB trigger `churn_log_lead_actions` (0056, replaced in 0058 / 0059) enforces the
     Lead-only steps: every CSM insert must be pending, a CSM can't confirm / reject / reverse, and can't delete any confirmed entry;
     a confirmed churn can't be deleted (Reverse first). A Churned lab has no Change Status button.
-  - **Approving from the Inbox** (Dec 17 2026, `components/ApprovalsPanel.jsx`): Inbox → Account (and the Account inbox on Financial
-    Reports) opens with **"Waiting for your approval"** for a Lead / Manager / Admin — every pending churn / contraction / transfer in
-    the inbox's scope, read live from `churn_log` (lab, type, category, MRR impact, date, requested by, reason), with **Approve**,
-    **Reject** (asks for a reason) and **Approve all** (a confirm box with the counts and the total MRR impact; carries on past a failed
-    one and names it). Clicking a row opens the same side panel as the Churn Report. A plain CSM sees their own requests there as
-    "Waiting for a CSM Lead" without buttons. The box shows only when something is waiting. The sidebar Inbox badge and the Account tab
-    count add the pending requests for a Lead (`useInboxUnread(…, isLead)`). New Lab History kinds Contraction Requested / Rejected go to
+  - **Inbox → Approvals** (Dec 17 2026; its own Inbox tab, `#/inbox-approvals`, `views/ApprovalsView.jsx` +
+    `components/ApprovalsPanel.jsx`): for a Lead / Manager / Admin, **"Waiting for your approval"** — every pending churn / contraction /
+    transfer in scope (My Labs / Team View, CSM, Lab Type), read live from `churn_log`, oldest first, ONE CARD PER REQUEST with every
+    detail on it (type, lab, CSM, requested by + when, category, effective date, previous / current MRR, impact + %, reason, recovery,
+    explanation, child labs, Lost after Purchase source) and **Approve**, **Reject** (asks for a reason), **View full details** (the Churn
+    Report's side panel) and **Approve all** (a confirm box with the counts and the total MRR impact; carries on past a failed one and
+    names it). A plain CSM sees their own requests there as "Waiting for a CSM Lead" without buttons. The Approvals tab count and the
+    sidebar Inbox badge include what's waiting for a Lead (`useInboxUnread(…, isLead)`, `counts.approvals`). New Lab History kinds Contraction Requested / Rejected go to
     the Account inbox.
   - **Churning a parent** with child labs: "All labs" adds one Churned entry per child
     (`parent_event_id`), confirmed / rejected together. A child lab's churn is logged on the child itself. Picking a parent that has child labs **requires** "Which lab?" (decision Dec 4 2026): **All labs** (churn only — the parent + one entry per child), **the parent lab only**, or **one child lab** (the entry is logged on that child, with its MRR as Previous MRR); this replaced the Yes / No "Churn all of them too?" question. **The lab pickers offer only the person's own labs** (a CSM: their own; a Lead / Admin: the CSM picked in Team View, or every lab).
@@ -308,7 +309,7 @@ with the same context and follows the same rules. Read it fully before making ch
   At Risk / Not set) and **lab health** (the lab's Lab Health bucket, shown on each lab card) — two separate filters, **date range** on the check-in date (Today, Yesterday, Last 7 days = default, Last 2 weeks,
   Last 1 month, All dates, Custom), lab, Team View + CSM, Lab Type. Entries created before `INBOX_START` (2026-11-24) count as read, and so does anything
   you logged yourself (`visits.csm_id` = you; for a check-in that's who logged it, for a Visits & Meetings visit the lab's CSM). Sidebar shows the unread count (`useInboxUnread`, refreshed every 5 min). **Hidden unread** (Dec 2 2026): the badge counts every unread entry, but the date range goes by the check-in date, so a backdated check-in can be unread yet filtered out; every inbox then shows a note "N unread entries aren't shown with these filters" with **Show them** (All dates + Unread only, other filters cleared) and **Mark them read**. Mark all read itself still marks only what the filters show.
-  **Four inboxes (decision Nov 27 2026)**: Inbox stays ONE sidebar item (no dropdown, by decision); on the page, tabs Check-ins & Visits
+  **Four inboxes (decision Nov 27 2026)** — plus a fifth tab, **Approvals** (`#/inbox-approvals`, Dec 17 2026, see Churn Report): Inbox stays ONE sidebar item (no dropdown, by decision); on the page, tabs Check-ins & Visits
   (`#/inbox`, the above), **Adoption** (`#/inbox-adoption`), **Expansion** (`#/inbox-expansion`), **Account** (`#/inbox-account`), each with its
   own unread count (`components/InboxTabs.jsx`, `views/InboxUpdatesView.jsx`, `lib/inboxUpdates.js`). The Adoption, Expansion and Account inboxes are ALSO an
   "Inbox" tab on the Adoption, Expansion and Financial Reports pages respectively (`embedded`, same read marks). Nothing new is tracked: they read Lab
