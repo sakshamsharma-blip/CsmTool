@@ -14,8 +14,10 @@ const fieldStyle = { width: "100%", border: "1px solid var(--border)", borderRad
 // choose Priced or Trial (and the monthly charge if priced) because that stage is recorded as a purchase on the Expansion tab (not in Collections);
 // "Lost after Purchase" asks for a reason (it goes to the Churn Report as a Contraction; MRR is untouched). Render it only while a change is pending
 // (`{pending && <PitchStageModal … />}`) so its fields start fresh for each change.
-export default function PitchStageModal({ target, fromStatus, toStatus, onClose, onConfirm }) {
+// `childCount` (a parent's Adoption tab only): offers "Apply to child labs" — onConfirm then gets `toChildren: true`.
+export default function PitchStageModal({ target, fromStatus, toStatus, onClose, onConfirm, childCount = 0 }) {
   const [comment, setComment] = useState("");
+  const [toChildren, setToChildren] = useState(false);
   const [pricing, setPricing] = useState(""); // "" until chosen | "priced" | "trial"
   const [amount, setAmount] = useState("");
   const [error, setError] = useState(false);
@@ -42,7 +44,7 @@ export default function PitchStageModal({ target, fromStatus, toStatus, onClose,
     }
     setSaving(true);
     try {
-      await onConfirm({ comment: comment.trim(), amount: parsed, isTrial: isAdded && trial, due: askDue ? due || null : null, reason: isLostAfterPurchase ? reason : null });
+      await onConfirm({ comment: comment.trim(), amount: parsed, isTrial: isAdded && trial, due: askDue ? due || null : null, reason: isLostAfterPurchase ? reason : null, toChildren: childCount > 0 && toChildren });
     } finally {
       setSaving(false);
     }
@@ -100,6 +102,13 @@ export default function PitchStageModal({ target, fromStatus, toStatus, onClose,
           placeholder={HINTS.pitchComment} />
       </div>
       {askDue && <TaskDueField value={due} onChange={setDue} style={fieldStyle} />}
+      {childCount > 0 && (
+        <label className="apply-children">
+          <input type="checkbox" checked={toChildren} onChange={(e) => setToChildren(e.target.checked)} />
+          <span><b>Apply to child labs</b> ({childCount}) — the same stage and comment on each child where it's Not in plan and not
+            there yet. {isAdded ? "The charge stays on this lab only, so Expansion MRR counts it once." : isLostAfterPurchase ? "The Contraction is logged on this lab only." : ""} Only this lab gets a task.</span>
+        </label>
+      )}
       {isLostAfterPurchase && (
         <div className="warn-banner" style={{ marginTop: 12 }}>
           This feature's monthly charge (from its purchase record on the Expansion tab) goes to Financial Reports → Churn Report

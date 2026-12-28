@@ -166,7 +166,8 @@ async function upsertParamState(labId, moduleKey, paramName, next, timing) {
 
 // In plan ⇄ Not in plan. Switching to In plan makes it part of the lab's plan (counts as had); switching to Not
 // in plan makes it an add-on that hasn't been bought (purchased cleared) — it can be pitched from there.
-export async function setParamInPlan(labId, resolved, inPlan, comment, csmId) {
+// `noNewTask` (Apply to child labs): the child switches lists but gets no new item task of its own.
+export async function setParamInPlan(labId, resolved, inPlan, comment, csmId, { noNewTask = false } = {}) {
   const { def } = resolved;
   const moduleKey = resolved.key.split("|")[0];
   const base = resolved.state || {};
@@ -176,7 +177,7 @@ export async function setParamInPlan(labId, resolved, inPlan, comment, csmId) {
   // Its item task belongs to the list it left; if it lands on the In-plan list mid-way, that list gets one.
   await closeItemTasks(labId, moduleKey, def.name, csmId).catch((err) => console.error(err));
   const status = base.status || "To-Do";
-  if (inPlan && STATUS_ACTIVE.includes(status)) {
+  if (inPlan && STATUS_ACTIVE.includes(status) && !noNewTask) {
     await syncItemTask({ labId, moduleKey, paramName: def.name, source: "Adoption", stage: status, active: true, actorId: csmId })
       .catch((err) => console.error(err));
   }

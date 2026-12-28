@@ -528,6 +528,13 @@ with the same context and follows the same rules. Read it fully before making ch
   behind that stage (forward-only — a child already there or ahead, Not in plan or lost is skipped and named in the toast). Only the parent gets
   a task: children's changes pass `noNewTask` (`setParamStatus` → `syncItemTask(…, createIfMissing = false)`), an existing child task is still
   updated / closed.
+  **Also for Not-in-plan stages and the In plan ⇄ Not in plan switch** (decision Dec 28 2026, `forEachChild` / `pitchToChild` in
+  `LabAdoptionTab.jsx`, `childCount` on `PitchStageModal`): a stage goes only to children where the item is Not in plan too and not there yet —
+  a child further along the open ladder (To-Do → Pitching → Trial), at a closed stage, purchased or lost is skipped (Lost after Purchase goes only
+  to purchased children). **Purchased**: the child gets no purchase record and no charge (`applyPitchStageChange(…, { fromParent })` →
+  `markFeatureAdded(…, { fromParent })`, logged "charged on the parent lab"), so Expansion MRR counts it once. **Lost after Purchase**: the
+  Contraction is logged on the parent only; a child with its own priced charge is skipped ("mark it on that lab"). The switch skips children
+  already on that side and purchased / lost ones. Children get no new task (`setParamInPlan(…, { noNewTask })`).
 - **CSM scoping**: a CSM sees only their own labs; a Lead / Manager / Admin **opens on Team View** on every screen
   (decision Nov 25 2026, `useScopedCsm`'s default) and can switch to My Labs or filter by CSM; the choice is remembered per screen for the browser tab. This pattern (`useScopedCsm`) is used consistently across
   Dashboard, My Portfolio, Collections, Expansion, Visits, and Tasks — any new portfolio-wide

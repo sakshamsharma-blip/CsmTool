@@ -178,6 +178,15 @@ test("Lab Adoption tab: every parameter is In plan / Not in plan and changes nee
   const dialog = page.locator(".modal-box.show");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog.getByText("A comment is required.")).toBeVisible();
+  // A parent with child labs offers "Apply to child labs" on the In plan / Not in plan switch too (Dec 28 2026).
+  await expect(dialog.getByText("Apply to child labs")).toBeVisible();
+  await expect(dialog).toContainText("(2)");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // …and on a Not-in-plan stage change; for Purchased it says the charge stays on the parent.
+  const notInPlan = page.locator(".param-block").filter({ has: page.getByRole("button", { name: "Mark purchased" }) }).first();
+  await notInPlan.getByRole("button", { name: "Mark purchased" }).click();
+  await expect(dialog.getByText("Apply to child labs")).toBeVisible();
+  await expect(dialog).toContainText("The charge stays on this lab only");
   await dialog.getByRole("button", { name: "Cancel" }).click();
 });
 

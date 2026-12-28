@@ -119,7 +119,9 @@ export async function setParamPitchStatus(labId, moduleKey, paramName, status, c
 // Confirms an "Added" pitch: records the pitch status, graduates the feature/module onto the Adoption
 // tab, and records the purchase (date, Priced / Trial, monthly charge) on the Expansion tab. It does NOT touch
 // Collections — that is driven only by uploaded invoices.
-export async function markFeatureAdded(target, amount, isTrial, csmId, comment) {
+// `fromParent` (Apply to child labs, Dec 28 2026): a child marked purchased together with its parent — no purchase record and
+// no charge of its own (the charge sits on the parent), so Expansion MRR counts it once.
+export async function markFeatureAdded(target, amount, isTrial, csmId, comment, { fromParent = null } = {}) {
   const { labId, moduleKey, paramName, level, label, existingParamState, fromStatus } = target;
   await upsertPitchStatus(labId, moduleKey, level === "param" ? paramName : null, "Purchased");
   if (level === "module") {
@@ -127,9 +129,21 @@ export async function markFeatureAdded(target, amount, isTrial, csmId, comment) 
   } else {
     await markParamIncluded(labId, moduleKey, paramName, existingParamState);
   }
-  await recordPurchase({ labId, moduleKey, paramName: level === "param" ? paramName : null, label, amount: isTrial ? 0 : amount, isTrial, csmId });
+  if (!fromParent) await recordPurchase({ labId, moduleKey, paramName: level === "param" ? paramName : null, label, amount: isTrial ? 0 : amount, isTrial, csmId });
   const trimmed = (comment || "").trim();
   const sym = target.region === "ROW" ? "$" : "₹";
+  if (fromParent) {
+    const how = `charged on the parent lab, ${fromParent}`;
+    if (level === "param" && trimmed) {
+      await recordParamChange(labId, moduleKey, paramName, `Stage: ${fromStatus || "—"} → Purchased (${how})`, trimmed, csmId).catch((err) => console.error(err));
+    }
+    await logActivity(labId, {
+      kind: "Expansion Converted", title: `Pitch stage changed: ${fromStatus || "—"} → Purchased`,
+      meta: `${label}: ${fromStatus || "—"} → Purchased — ${how}${trimmed ? ` — ${trimmed}` : ""}`, csmId, source: "checkin",
+      details: { pitch: { moduleKey, paramName: level === "param" ? paramName : null, label, from: fromStatus || null, to: "Purchased", comment: trimmed || null, amount: 0, isTrial: false, fromParent } },
+    });
+    return;
+  }
   if (level === "param" && trimmed) {
     await recordParamChange(labId, moduleKey, paramName,
       `Stage: ${fromStatus || "—"} → Purchased (${isTrial ? "trial" : `${sym}${amount.toLocaleString("en-IN")}/mo`})`, trimmed, csmId)
@@ -190,17 +204,29 @@ export async function markLostAfterPurchase(target, { csmId, comment, from, reas
 // the three screens can never drift apart. `target` = { labId, moduleKey, paramName, level, label,
 // existingParamState, region }. Returns { newMrr, message } — newMrr is set only when the lab's MRR changed.
 // `due` (optional) = due date for the item's task when it is (still) under way.
-export async function applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason, isLead }) {
+// `fromParent` (Apply to child labs): the parent lab's name — the child gets no charge, no Contraction and no new task.
+export async function applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason, isLead, fromParent = null }) {
   const isParam = target.level !== "module";
-  const item = { labId: target.labId, moduleKey: target.moduleKey, paramName: target.paramName, actorId: csmId };
+  const item = { labId: target.labId, moduleKey: target.moduleKey, paramName: target.paramName, actorId: csmId, createIfMissing: !fromParent };
   if (to === "Purchased") {
-    await markFeatureAdded({ ...target, fromStatus: from }, amount, isTrial, csmId, comment);
+    await markFeatureAdded({ ...target, fromStatus: from }, amount, isTrial, csmId, comment, { fromParent });
     if (isParam) {
       // The Expansion cycle is complete; the feature starts on the In-plan list at Onboarding / Setup.
       await syncItemTask({ ...item, source: "Expansion", stage: "Purchased", active: false }).catch((err) => console.error(err));
       await syncItemTask({ ...item, source: "Adoption", stage: PURCHASED_START_STATUS, active: true, due }).catch((err) => console.error(err));
     }
     return { newMrr: null, message: `${target.label} marked Purchased${isTrial ? " (trial)" : ""} — now on the In-plan list at ${PURCHASED_START_STATUS}.` };
+  }
+  if (to === "Lost after Purchase" && fromParent) {
+    // The loss is logged once, on the parent. The child only records the stage (a child with its own priced charge is
+    // skipped by the caller and marked on its own page).
+    const opts = { comment, from, label: target.label };
+    if (target.level === "module") await setModulePitchStatus(target.labId, target.moduleKey, to, csmId, opts);
+    else await setParamPitchStatus(target.labId, target.moduleKey, target.paramName, to, csmId, opts);
+    const purchase = await fetchActivePurchase(target.labId, target.moduleKey, isParam ? target.paramName : null);
+    if (purchase) await markPurchaseLost(purchase.id, comment);
+    if (isParam) await closeItemTasks(target.labId, target.moduleKey, target.paramName, csmId).catch((err) => console.error(err));
+    return { newMrr: null, message: `${target.label}: ${from} → ${to}.` };
   }
   if (to === "Lost after Purchase") {
     if (isParam) await closeItemTasks(target.labId, target.moduleKey, target.paramName, csmId).catch((err) => console.error(err));

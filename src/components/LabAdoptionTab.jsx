@@ -7,7 +7,7 @@ import {
 } from "../lib/adoption";
 import { fetchLabPitchStatus, applyPitchStageChange, pitchOptionsFor, PITCH_STATUSES } from "../lib/pitch";
 import { fetchAllCollectionsItems, convertItemToChargeable } from "../lib/collections";
-import { fetchLabPurchases, mergeCharges, addPurchaseCharges } from "../lib/purchases";
+import { fetchLabPurchases, mergeCharges, addPurchaseCharges, fetchActivePurchase } from "../lib/purchases";
 import Modal from "./Modal";
 import InfoTip from "./InfoTip";
 import PitchStageModal from "./PitchStageModal";
@@ -18,6 +18,11 @@ import PipelineScores from "./PipelineScores";
 import { fetchModuleResources } from "../lib/moduleResources";
 import { HINTS } from "../lib/hints";
 import ClearFilters from "./ClearFilters";
+
+// Apply to child labs, Not-in-plan stages: the open ladder (a child further along is left alone) and the closed stages
+// (never overwritten from the parent).
+const PITCH_RANK = { "To-Do": 0, Pitching: 1, Trial: 2 };
+const PITCH_CLOSED = ["Not Required", "Not Applicable", "Lost in Expansion", "Lost after Purchase"];
 
 const field = { width: "100%", border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px", fontSize: 13, fontFamily: "inherit" };
 const pct = (v) => (v == null ? "—" : `${Math.round(v)}%`);
@@ -115,9 +120,43 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
     setPendingComment({
       title: `${r.def.name}: ${inPlan ? "Not in plan → In plan" : "In plan → Not in plan"}`,
       hint: inPlan ? "It becomes part of this lab's plan (Adoption) and is tracked by rollout status." : "It becomes an add-on (Expansion) that can be pitched and purchased.",
-      apply: async (comment) => { await setParamInPlan(lab.id, r, inPlan, comment, csmId); await afterChange(`${r.def.name} is now ${inPlan ? "In plan" : "Not in plan"}.`); },
+      childCount: childLabs.length,
+      childNote: `the same switch and comment on each child lab. Children already ${inPlan ? "In plan" : "Not in plan"}, or where it was purchased or lost, are skipped; only this lab gets a task.`,
+      apply: async (comment, _due, toChildren) => {
+        await setParamInPlan(lab.id, r, inPlan, comment, csmId);
+        const done = `${r.def.name} is now ${inPlan ? "In plan" : "Not in plan"}`;
+        if (!toChildren || !childLabs.length) { await afterChange(`${done}.`); return; }
+        const res = await forEachChild(r, async (child, cr) => {
+          if (cr.inPlan === inPlan) return `already ${inPlan ? "In plan" : "Not in plan"}`;
+          if (cr.purchased || cr.lost) return cr.lost ? "lost" : "purchased";
+          await setParamInPlan(child.id, cr, inPlan, comment, csmId, { noNewTask: true });
+          return null;
+        });
+        await afterChange(childSummary(done, res));
+      },
     });
   }
+  // Runs `step(child, childParam)` for every child lab with that child's own resolved parameter. `step` returns null when it
+  // applied the change, or the reason it skipped the child. Errors skip that child and carry on.
+  async function forEachChild(r, step) {
+    const applied = [], skipped = [];
+    for (const child of childLabs) {
+      try {
+        const [a, p] = await Promise.all([fetchLabAdoption(child.id), fetchLabPitchStatus(child.id)]);
+        const childPlan = plans.find((x) => x.id === child.plan) || plans[0];
+        const cr = computeLabScores(modules, childPlan, a, p).moduleResults.flatMap((m) => m.params).find((x) => x.key === r.key);
+        const why = cr ? await step(child, cr) : "not in its template";
+        if (why) skipped.push({ lab: child, why }); else applied.push(child);
+      } catch (err) {
+        skipped.push({ lab: child, why: err.message || "couldn't save" });
+      }
+    }
+    return { applied, skipped };
+  }
+  const childSummary = (done, res) => {
+    const skipped = res.skipped.length ? ` Skipped ${res.skipped.length}: ${res.skipped.map((x) => `${x.lab.name} (${x.why})`).join(", ")}.` : "";
+    return `${done} — also on ${res.applied.length} of ${childLabs.length} child lab${childLabs.length === 1 ? "" : "s"}.${skipped}`;
+  };
   function askStatus(r, status) {
     if (r.status === status) return;
     setPendingComment({
@@ -161,17 +200,43 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
     if (r.pitch === to) return;
     setPendingPitch({
       target: { labId: lab.id, moduleKey: mod.key, paramName: r.def.name, level: "param", label: r.def.name, existingParamState: r.state, region: lab.region },
-      from: r.pitch, to,
+      from: r.pitch, to, r,
     });
   }
-  async function confirmPitch({ comment, amount, isTrial, due, reason }) {
-    const { target, from, to } = pendingPitch;
+  async function confirmPitch({ comment, amount, isTrial, due, reason, toChildren }) {
+    const { target, from, to, r } = pendingPitch;
     try {
       const res = await applyPitchStageChange(target, { from, to, comment, amount, isTrial, csmId, due, reason, isLead: isHead });
       if (res.newMrr != null) onPatchLab?.(lab.id, { mrr: res.newMrr });
       setPendingPitch(null);
-      await afterChange(res.message, to === "Purchased" || to === "Lost after Purchase");
+      let message = res.message;
+      if (toChildren && childLabs.length) {
+        const kids = await forEachChild(r, (child, cr) => pitchToChild(child, cr, target, to, { comment, reason }));
+        message = childSummary(res.message.replace(/\.$/, ""), kids);
+      }
+      await afterChange(message, to === "Purchased" || to === "Lost after Purchase");
     } catch (err) { showToast(`⚠ ${err.message}`); }
+  }
+  // Apply to child labs for a Not-in-plan stage (decision Dec 28 2026). Only children where it's Not in plan too. A stage
+  // already reached, a closed stage (Lost / Not Required / Not Applicable) or a purchase is never overwritten — except
+  // Lost after Purchase, which goes only to children where it was purchased. Purchased gives the child no charge and Lost
+  // after Purchase no Contraction (both stay on the parent); a child with its own priced charge is skipped for Lost after
+  // Purchase so its loss isn't missed — mark it on that lab.
+  async function pitchToChild(child, cr, target, to, { comment, reason }) {
+    if (cr.inPlan) return "In plan there";
+    if (cr.pitch === to) return "already there";
+    if (to === "Lost after Purchase") {
+      if (!cr.purchased || cr.lost) return cr.lost ? "already lost" : "not purchased";
+      const own = await fetchActivePurchase(child.id, target.moduleKey, target.paramName);
+      if (own && !own.isTrial && own.monthlyCharge > 0) return "has its own charge — mark it on that lab";
+    } else {
+      if (cr.purchased || cr.lost) return cr.lost ? "lost" : "already purchased";
+      if (PITCH_CLOSED.includes(cr.pitch)) return `at ${cr.pitch}`;
+      if (PITCH_RANK[to] != null && PITCH_RANK[cr.pitch] > PITCH_RANK[to]) return `already at ${cr.pitch}`;
+    }
+    await applyPitchStageChange({ ...target, labId: child.id, existingParamState: cr.state, region: child.region },
+      { from: cr.pitch, to, comment, amount: 0, isTrial: false, csmId, reason, isLead: isHead, fromParent: lab.name });
+    return null;
   }
 
   return (
@@ -288,6 +353,7 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
           label={pendingComment.label}
           askDue={pendingComment.askDue}
           childCount={pendingComment.childCount || 0}
+          childNote={pendingComment.childNote}
           onClose={() => setPendingComment(null)}
           onConfirm={async (comment, due, toChildren) => {
             try { await pendingComment.apply(comment, due, toChildren); setPendingComment(null); }
@@ -296,7 +362,7 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
         />
       )}
       {pendingPitch && (
-        <PitchStageModal target={pendingPitch.target} fromStatus={pendingPitch.from} toStatus={pendingPitch.to} onClose={() => setPendingPitch(null)} onConfirm={confirmPitch} />
+        <PitchStageModal target={pendingPitch.target} fromStatus={pendingPitch.from} toStatus={pendingPitch.to} onClose={() => setPendingPitch(null)} onConfirm={confirmPitch} childCount={childLabs.length} />
       )}
       {trailFor && (
         <Modal open title={`History — ${trailFor.def.name}`} onClose={() => setTrailFor(null)} actions={[{ label: "Close", className: "btn-primary", onClick: () => setTrailFor(null) }]}>
@@ -338,7 +404,7 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
   );
 }
 
-function CommentRequiredModal({ title, hint, label, askDue, childCount = 0, onClose, onConfirm }) {
+function CommentRequiredModal({ title, hint, label, askDue, childCount = 0, childNote, onClose, onConfirm }) {
   const [comment, setComment] = useState("");
   const [due, setDue] = useState("");
   const [toChildren, setToChildren] = useState(false); // "Apply to child labs" — optional, off by default
@@ -364,8 +430,7 @@ function CommentRequiredModal({ title, hint, label, askDue, childCount = 0, onCl
       {childCount > 0 && (
         <label className="apply-children">
           <input type="checkbox" checked={toChildren} onChange={(e) => setToChildren(e.target.checked)} />
-          <span><b>Apply to child labs</b> ({childCount}) — the same stage and comment on each child lab. Children where it's Not in plan, already
-            there or further ahead are skipped; only this lab gets a task.</span>
+          <span><b>Apply to child labs</b> ({childCount}) — {childNote || "the same stage and comment on each child lab. Children where it's Not in plan, already there or further ahead are skipped; only this lab gets a task."}</span>
         </label>
       )}
       {error && <div style={{ color: "var(--bad)", fontSize: 12, marginTop: 8 }}>A comment is required.</div>}
