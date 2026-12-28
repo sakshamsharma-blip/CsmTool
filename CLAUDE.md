@@ -306,7 +306,8 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Check-ins** (sidebar, under Visits & Meetings; `views/CheckinsView.jsx`, rules in `lib/checkinCadence.js`; decision Nov 24 2026): every POC
   with a "Minimum Proactive Check-ins per Month" target. The target also sets the cadence: every 30 ÷ target days, rounded down (**4 = weekly**,
   2 = every 15 days, 1 = monthly). Next due = the POC's last Proactive check-in (Person Contacted matching the name) + that gap; never contacted =
-  from the POC's `created_at`. Status Overdue / Due today / In 1–3d / In Nd. Tiles: POCs with a target, Overdue, Due in 3 days, Done this month
+  from the POC's `created_at`. **Once this month's target is met** (decision Dec 28 2026) the POC is "Done for <Mon>" (green), not due before the 1st of
+  next month (next due = the later of last + gap and the 1st), out of the Overdue / Due-soon tiles and sorted last. Status Overdue / Due today / In 1–3d / In Nd / Done. Tiles: POCs with a target, Overdue, Due in 3 days, Done this month
   (what the KPI counts — the KPI itself is unchanged, monthly). Filters: search, status, show POCs without a target, sort (most urgent first).
   **Log check-in** opens the normal Log Check-in with the lab + person filled in and Proactive pre-picked, and returns to Check-ins after saving
   (`openLogCheckinFor` in App.jsx, sessionStorage `logcheckin.prefill`, `prefill` prop on `LogCheckinView`). Logging from the lab page counts the same.

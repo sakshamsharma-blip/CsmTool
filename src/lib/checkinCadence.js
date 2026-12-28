@@ -30,9 +30,15 @@ export function pocSchedule(contact, labVisits, today = todayISO()) {
   if (!target) return { target, gap: null, last, nextDue: null, daysLeft: null, status: "none", month };
   const gap = intervalDays(target);
   const base = last ? last.visitDate : (contact.createdAt || today).slice(0, 10);
-  const nextDue = addDaysISO(base, gap);
+  let nextDue = addDaysISO(base, gap);
+  // Target met for this month (decision Dec 28 2026): nothing is due until the 1st of next month at the earliest.
+  if (month.met) {
+    const [y, m] = today.slice(0, 7).split("-").map(Number);
+    const firstNext = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+    if (nextDue < firstNext) nextDue = firstNext;
+  }
   const daysLeft = daysBetween(today, nextDue);
-  const status = daysLeft < 0 ? "overdue" : daysLeft === 0 ? "today" : daysLeft <= 3 ? "soon" : "upcoming";
+  const status = month.met ? "done" : daysLeft < 0 ? "overdue" : daysLeft === 0 ? "today" : daysLeft <= 3 ? "soon" : "upcoming";
   return { target, gap, last, nextDue, daysLeft, status, month };
 }
-export const STATUS_RANK = { overdue: 0, today: 1, soon: 2, upcoming: 3, none: 4 };
+export const STATUS_RANK = { overdue: 0, today: 1, soon: 2, upcoming: 3, done: 4, none: 5 };

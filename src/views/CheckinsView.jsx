@@ -26,6 +26,7 @@ function DueBadge({ s }) {
   if (s.status === "overdue") return <span className="ci-badge ci-overdue">Overdue {-s.daysLeft}d</span>;
   if (s.status === "today") return <span className="ci-badge ci-soon">Due today</span>;
   if (s.status === "soon") return <span className="ci-badge ci-soon">In {s.daysLeft}d</span>;
+  if (s.status === "done") return <span className="ci-badge ci-ok" title="This month's target is met — next check-in from the 1st of next month">Done for {new Date(todayISO() + "T12:00:00").toLocaleDateString(undefined, { month: "short" })}</span>;
   return <span className="ci-badge ci-ok">In {s.daysLeft}d</span>;
 }
 
@@ -102,7 +103,7 @@ export default function CheckinsView({ labs: allLabs, viewer, onOpenLab, onLogCh
         <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} aria-label="Status">{STATUS_FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <label className="ci-toggle"><input type="checkbox" checked={!!showNoTarget} onChange={(e) => setShowNoTarget(e.target.checked)} /> Show POCs without a target</label>
         <ClearFilters active={!!(q || fStatus || showNoTarget)} onClear={() => { setQ(""); setFStatus(""); setShowNoTarget(false); }} />
-        <InfoTip>A POC's Minimum Proactive Check-ins per Month also sets how often to contact them: every 30 ÷ target days (4 = weekly, 2 = every 15 days, 1 = monthly). Next due = their last Proactive check-in + that gap; never contacted = counted from when the POC was added. A check-in counts for a POC when its Person Contacted matches their name. Set targets on a lab's Points of Contact tab. The KPI still counts check-ins done ÷ required per month.</InfoTip>
+        <InfoTip>A POC's Minimum Proactive Check-ins per Month also sets how often to contact them: every 30 ÷ target days (4 = weekly, 2 = every 15 days, 1 = monthly). Next due = their last Proactive check-in + that gap (once this month's target is met: not before the 1st of next month); never contacted = counted from when the POC was added. A check-in counts for a POC when its Person Contacted matches their name. Set targets on a lab's Points of Contact tab. The KPI still counts check-ins done ÷ required per month.</InfoTip>
         <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort" style={{ marginLeft: "auto" }}>
           <option value="urgent">Most urgent first</option><option value="lab">Lab A–Z</option><option value="csm">CSM</option>
         </select>

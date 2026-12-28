@@ -395,6 +395,22 @@ test("Check-ins: POC targets with next due, filters and Log check-in", async ({ 
   await expect(page).toHaveURL(/\/log-checkin$/);
 });
 
+test("Check-ins: a POC whose monthly target is met is not overdue until next month", async ({ page }) => {
+  await page.goto("/");
+  const r = await page.evaluate(async () => {
+    const { pocSchedule } = await import("/src/lib/checkinCadence.js");
+    const c = { name: "Asha", minProactive: 2, createdAt: "2026-10-01T09:00:00" };
+    const v = (d) => ({ engagement: "Proactive", personName: "Asha", visitDate: d });
+    const met = pocSchedule(c, [v("2026-12-02"), v("2026-12-10")], "2026-12-28");
+    const notMet = pocSchedule(c, [v("2026-12-10")], "2026-12-28");
+    const lateMet = pocSchedule({ ...c, minProactive: 1 }, [v("2026-12-27")], "2026-12-28");
+    return { met: [met.status, met.nextDue], notMet: [notMet.status, notMet.nextDue], lateMet: [lateMet.status, lateMet.nextDue] };
+  });
+  expect(r.met).toEqual(["done", "2027-01-01"]);
+  expect(r.notMet).toEqual(["overdue", "2026-12-25"]);
+  expect(r.lateMet).toEqual(["done", "2027-01-26"]);
+});
+
 test("Inbox: Lead sees team check-ins / visits, opens one and it becomes read", async ({ page }) => {
   await nav(page, "Inbox");
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
