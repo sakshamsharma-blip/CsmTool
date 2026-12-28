@@ -8,14 +8,14 @@ export const DEMO_PLANS = raw.PLANS;
 export const DEMO_CSM_DIRECTORY = raw.CSM_DIRECTORY;
 
 export const DEMO_LABS = [
-  { id: "829", name: "iGenetic Diagnostics", type: "Parent", parent: null, csm: "Rahul Barge", plan: "advance", region: "Domestic", state: "Maharashtra", country: "India", mrr: 70000, status: "Active" },
-  { id: "829-1", name: "iGenetic Diagnostics - Andheri", type: "Child", parent: "829", csm: "Rahul Barge", plan: "advance", region: "Domestic", state: "Maharashtra", country: "India", mrr: 30000, status: "Active" },
-  { id: "829-2", name: "iGenetic Diagnostics - Borivali", type: "Child", parent: "829", csm: "Rahul Barge", plan: "advance", region: "Domestic", state: "Maharashtra", country: "India", mrr: 25000, status: "Active" },
-  { id: "830", name: "Medcis Group", type: "Parent", parent: null, csm: "Suraj Todkar", plan: "growth", region: "Domestic", state: "Maharashtra", country: "India", mrr: 40000, status: "Active" },
-  { id: "831", name: "Span Diagnostics", type: "Parent", parent: null, csm: "Aseem Khan", plan: "premium", region: "Domestic", state: "Gujarat", country: "India", mrr: 40000, status: "Active" },
-  { id: "832", name: "Truemedix Lab", type: "Parent", parent: null, csm: "Aseem Khan", plan: "starter", region: "Domestic", state: "Gujarat", country: "India", mrr: 35000, status: "At Risk" },
-  { id: "833", name: "Cadabams Group", type: "Parent", parent: null, csm: "Mazhar Shaikh", plan: "enterprise", region: "Domestic", state: "Tamil Nadu", country: "India", mrr: 120000, status: "Active" },
-  { id: "834", name: "Nairobi Precision Labs", type: "Parent", parent: null, csm: "Mazhar Shaikh", plan: "premium", region: "ROW", state: "—", country: "Kenya", mrr: 1400, status: "Active" },
+  { id: "829", name: "iGenetic Diagnostics", type: "Parent", parent: null, csm: "Rahul Barge", plan: "advance", region: "Domestic", state: "Maharashtra", country: "India", mrr: 70000, creditDays: 15, paymentCycle: "Monthly", status: "Active" },
+  { id: "829-1", name: "iGenetic Diagnostics - Andheri", type: "Child", parent: "829", csm: "Rahul Barge", plan: "advance", region: "Domestic", state: "Maharashtra", country: "India", mrr: 30000, creditDays: 15, paymentCycle: "Monthly", status: "Active" },
+  { id: "829-2", name: "iGenetic Diagnostics - Borivali", type: "Child", parent: "829", csm: "Rahul Barge", plan: "advance", region: "Domestic", state: "Maharashtra", country: "India", mrr: 25000, creditDays: 15, paymentCycle: "Monthly", status: "Active" },
+  { id: "830", name: "Medcis Group", type: "Parent", parent: null, csm: "Suraj Todkar", plan: "growth", region: "Domestic", state: "Maharashtra", country: "India", mrr: 40000, creditDays: 15, paymentCycle: "Quarterly", status: "Active" },
+  { id: "831", name: "Span Diagnostics", type: "Parent", parent: null, csm: "Aseem Khan", plan: "premium", region: "Domestic", state: "Gujarat", country: "India", mrr: 40000, creditDays: 7, paymentCycle: "Monthly", status: "Active" },
+  { id: "832", name: "Truemedix Lab", type: "Parent", parent: null, csm: "Aseem Khan", plan: "starter", region: "Domestic", state: "Gujarat", country: "India", mrr: 35000, creditDays: 30, paymentCycle: "Half Yearly", status: "At Risk" },
+  { id: "833", name: "Cadabams Group", type: "Parent", parent: null, csm: "Mazhar Shaikh", plan: "enterprise", region: "Domestic", state: "Tamil Nadu", country: "India", mrr: 120000, creditDays: 30, paymentCycle: "Annual", status: "Active" },
+  { id: "834", name: "Nairobi Precision Labs", type: "Parent", parent: null, csm: "Mazhar Shaikh", plan: "premium", region: "ROW", state: "—", country: "Kenya", mrr: 1400, creditDays: 7, paymentCycle: "Monthly", status: "Active" },
 ];
 
 // ---- Feedback & NPS demo data (Nov 2026) ----
@@ -150,4 +150,35 @@ function addDays(iso, days) {
   const [y, m, dd] = iso.split("-").map(Number);
   const t = new Date(y, m - 1, dd + days);
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+}
+
+// ---- Collections demo invoices (Dec 28 2026) ----
+// Fake invoices for this year so Collections' Lab-wise View, CSM-wise Summary and Aging can be tried in demo mode. Built
+// relative to today and deterministic. Kept in memory only.
+export function buildDemoInvoices(today) {
+  const [ty, tm, td] = today.split("-").map(Number);
+  const out = [];
+  const add = (labId, type, m, total, credit, paid, tat) => {
+    if (m > tm) return;
+    const date = demoDate(ty, m, 3);
+    const dueDay = new Date(Date.UTC(ty, m - 1, 3 + credit - 1));
+    const due = dueDay.toISOString().slice(0, 10);
+    const settledDay = new Date(Date.UTC(ty, m - 1, 3 + tat));
+    const settled = settledDay.toISOString().slice(0, 10);
+    const settledOk = paid > 0 && settled <= today;
+    out.push({ id: `demo-inv-${labId}-${m}`, labId, invoiceNumber: `INV-${ty}-${labId}-${String(m).padStart(2, "0")}`, invoiceType: type, currency: labId === "834" ? "USD" : "INR",
+      invoiceDate: date, dueDate: due, subTotal: total, total, collectedManual: settledOk ? Math.round(total * paid) : 0, collectedAt: null,
+      settlementDate: settledOk ? settled : null, csmId: null });
+  };
+  for (let m = 1; m <= 12; m++) {
+    const last = m === tm, prev = m === tm - 1;
+    add("829", "Monthly", m, 70000, 15, last ? 0 : m === 3 ? 0.6 : 1, 9 + (m % 5));
+    if (m === 1 || m === 4 || m === 7 || m === 10) add("830", "Quarterly", m, 120000, 15, m === 7 ? 0 : 1, 18);
+    if (m !== 5) add("831", "Monthly", m, 40000, 7, last ? 0 : 1, 4 + (m % 3));
+    if (m === 1 || m === 7) add("832", "HalfYearly", m, 210000, 30, 1, 40);
+    if (m === 1) add("833", "Annual", m, 1440000, 30, 1, 6);
+    add("834", "Monthly", m, 1400, 7, last || prev ? 0 : 1, 8);
+  }
+  void td;
+  return out;
 }

@@ -314,7 +314,9 @@ export async function deleteTaskUpdate(id) {
 // dialog offers one; it can also be added later on Tasks). Moving between under-way stages keeps the same task and updates
 // its title; reaching a final stage (Adopted, Purchased, Not Required, Lost…) marks it Done. Called from the single entry
 // points for stage changes (setParamStatus / applyPitchStageChange / setParamInPlan), so every screen behaves the same.
-export async function syncItemTask({ labId, moduleKey, paramName, source, stage, active, due, actorId }) {
+// `createIfMissing: false` (Apply to child labs, Dec 28 2026) = update or close a task the item already has, but never
+// open a new one — only the parent gets a task.
+export async function syncItemTask({ labId, moduleKey, paramName, source, stage, active, due, actorId, createIfMissing = true }) {
   const { data: open, error } = await supabase.from("tasks").select("id,status,description,due")
     .eq("lab_id", labId).eq("module_key", moduleKey).eq("param_name", paramName).eq("source", source).neq("status", "Done")
     .order("created_at", { ascending: false }).limit(1);
@@ -333,6 +335,7 @@ export async function syncItemTask({ labId, moduleKey, paramName, source, stage,
     logTaskEvent(existing.id, actorId, `Stage changed to ${stage}${due ? ` · due ${due}` : ""}`);
     return;
   }
+  if (!createIfMissing) return;
   const { data: lab, error: e3 } = await supabase.from("labs").select("csm_id").eq("id", labId).single();
   if (e3) throw e3;
   const ownerId = lab?.csm_id || actorId;

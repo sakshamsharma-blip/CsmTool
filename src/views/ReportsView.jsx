@@ -111,9 +111,12 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
   // percentages are always against the WHOLE company, even when the view is narrowed to one CSM.
   const csmShare = useMemo(() => {
     const allRollup = computeLabRollup(labs);
-    const totalClients = labCounts(allRollup).parents; // clients = parent labs not churned (a child counts under its parent)
-    const totalMrr = allRollup.reduce((s, r) => s + toINR(r.mrr, r.region), 0);
-    const names = [...new Set(labs.map((l) => l.csm).filter(Boolean))].sort();
+    // Disabled CSMs are hidden (decision Dec 28 2026) and the % are worked out among the active ones only.
+    const active = new Set(viewer.csmsWithLabs || []);
+    const activeRollup = allRollup.filter((r) => active.has(r.csm));
+    const totalClients = labCounts(activeRollup).parents; // clients = parent labs not churned (a child counts under its parent)
+    const totalMrr = activeRollup.reduce((s, r) => s + toINR(r.mrr, r.region), 0);
+    const names = [...new Set(labs.map((l) => l.csm).filter((n) => n && active.has(n)))].sort();
     const rows = names.map((name) => {
       const clients = allRollup.filter((r) => r.csm === name);
       const mrr = clients.reduce((s, r) => s + toINR(r.mrr, r.region), 0);
@@ -121,7 +124,7 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
       return { name, clients: n, mrr, clientPct: totalClients ? n / totalClients : 0, mrrPct: totalMrr ? mrr / totalMrr : 0 };
     }).filter((r) => !scopeCsm || r.name === scopeCsm);
     return { rows, totalClients, totalMrr };
-  }, [labs, scopeCsm]);
+  }, [labs, scopeCsm, viewer.csmsWithLabs]);
 
   const regionBreakdown = useMemo(() => {
     const byRegion = {};
@@ -179,7 +182,7 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
             <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Region / Country / State / City narrow every table below except "CSM share of the book".</span>
           </div>
           <div className="table-card" style={{ marginBottom: 18 }}>
-            <div style={{ padding: "14px 18px 4px", fontSize: 12.5, fontWeight: 700 }}>CSM share of the book <span style={{ fontWeight: 400, color: "var(--text-faint)" }}>— % of all {csmShare.totalClients} clients and of total MRR {fmtAmount(csmShare.totalMrr)}</span></div>
+            <div style={{ padding: "14px 18px 4px", fontSize: 12.5, fontWeight: 700 }}>CSM share of the book <span style={{ fontWeight: 400, color: "var(--text-faint)" }}>— % of the {csmShare.totalClients} clients and {fmtAmount(csmShare.totalMrr)} MRR handled by active CSMs</span></div>
             <div className="table-scroll">
               <table className="child-mini">
                 <thead><tr><th>CSM</th><th>Clients (parent labs)</th><th>% of total clients</th><th>MRR handled</th><th>% of total revenue</th><th>ARR handled</th></tr></thead>

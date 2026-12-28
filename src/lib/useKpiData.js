@@ -6,6 +6,7 @@ import { fetchAllParamChanges, labScoresAt } from "./scoreHistory";
 import { fetchAllLabContacts } from "./labContacts";
 import { fetchAllVisits } from "./visits";
 import { fetchChurnLog } from "./churn";
+import { fetchFeedback } from "./feedback";
 import { fetchAllInvoices } from "./invoices";
 import { fetchAllMrrSnapshots } from "./labs";
 import { fetchAllTasks } from "./tasks";
@@ -32,15 +33,15 @@ export function useKpiData({ labs, modules, plans, idByName }) {
     setState((s) => ({ ...s, loading: !s.data, error: null }));
     try {
       const nameById = Object.fromEntries(Object.entries(idByName || {}).map(([name, id]) => [id, name]));
-      const [adoptionByLab, pitchByLab, changesByLab, contacts, visits, churn, invoices, snaps, tasks, opps, settings, purchases] = await Promise.all([
+      const [adoptionByLab, pitchByLab, changesByLab, contacts, visits, churn, invoices, snaps, tasks, opps, settings, purchases, feedback] = await Promise.all([
         fetchAllLabsAdoption(), fetchAllPitchStatus(), fetchAllParamChanges(), fetchAllLabContacts(), fetchAllVisits(), fetchChurnLog(),
         fetchAllInvoices(), fetchAllMrrSnapshots(), fetchAllTasks(nameById), fetchAllExpansionOpportunities(),
-        fetchKpiSettings().catch(() => defaultKpiSettings()), fetchAllPurchases().catch(() => []),
+        fetchKpiSettings().catch(() => defaultKpiSettings()), fetchAllPurchases().catch(() => []), fetchFeedback().catch(() => []),
       ]);
       cache.current = new Map();
       setState({
         loading: false, error: null,
-        data: { adoptionByLab, pitchByLab, changesByLab, contacts, visits, visitsByLab: groupBy(visits), churn, invoices, snapsByLab: groupBy(snaps), tasks, opps, settings, purchases },
+        data: { adoptionByLab, pitchByLab, changesByLab, contacts, visits, visitsByLab: groupBy(visits), churn, invoices, snapsByLab: groupBy(snaps), tasks, opps, settings, purchases, feedback },
       });
     } catch (err) {
       setState({ loading: false, error: err.message || "Failed to load.", data: null });

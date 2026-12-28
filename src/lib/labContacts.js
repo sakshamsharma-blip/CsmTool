@@ -62,11 +62,14 @@ function minOrNull(v) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-export async function addLabContact(labId, { name, designation, phone, email, minProactive }, csmId) {
+// The "Minimum Proactive Check-ins per Month" target is set only by a CSM Lead / Manager / Admin (decision Dec 28 2026;
+// migration 0060 enforces it in the database). `canSetTarget` = the person saving has Lead access; for anyone else the
+// target is never sent — a new POC starts with no target and an edit keeps the one it has.
+export async function addLabContact(labId, { name, designation, phone, email, minProactive }, csmId, { canSetTarget = false } = {}) {
   const { data, error } = await supabase.from("lab_contacts").insert({
     lab_id: labId, name: name.trim(), designation: (designation || "").trim() || null,
     phone: (phone || "").trim() || null, email: (email || "").trim() || null, created_by: csmId || null,
-    min_proactive_per_month: minOrNull(minProactive),
+    min_proactive_per_month: canSetTarget ? minOrNull(minProactive) : null,
   }).select("*").single();
   if (error) throw error;
   logActivity(labId, { kind: "Contact Added", title: "Point of contact added", meta: `${name.trim()}${designation ? ` — ${designation.trim()}` : ""}`, csmId })
@@ -74,14 +77,32 @@ export async function addLabContact(labId, { name, designation, phone, email, mi
   return mapRow(data);
 }
 
-export async function updateLabContact(contact, { name, designation, phone, email, minProactive }, csmId) {
-  const { error } = await supabase.from("lab_contacts").update({
+// What changed in a POC, field by field: [{ field, from, to }] (empty values as "—"). Shown in Lab History (Dec 28 2026).
+export function contactChanges(before, after) {
+  const show = (v) => (v == null || String(v).trim() === "" ? "—" : String(v).trim());
+  return CONTACT_FIELDS
+    .map(([key, label]) => ({ field: label, from: show(before[key]), to: show(after[key]) }))
+    .filter((c) => c.from !== c.to);
+}
+const CONTACT_FIELDS = [["name", "Name"], ["designation", "Designation"], ["phone", "Phone"], ["email", "Email"], ["minProactive", "Check-ins target / month"]];
+export function contactChangesText(changes) {
+  return changes.map((c) => `${c.field}: ${c.from} → ${c.to}`).join(" · ");
+}
+
+export async function updateLabContact(contact, { name, designation, phone, email, minProactive }, csmId, { canSetTarget = false } = {}) {
+  const patch = {
     name: name.trim(), designation: (designation || "").trim() || null,
     phone: (phone || "").trim() || null, email: (email || "").trim() || null,
-    min_proactive_per_month: minOrNull(minProactive),
-  }).eq("id", contact.id);
+  };
+  if (canSetTarget) patch.min_proactive_per_month = minOrNull(minProactive);
+  const { error } = await supabase.from("lab_contacts").update(patch).eq("id", contact.id);
   if (error) throw error;
-  logActivity(contact.labId, { kind: "Contact Updated", title: "Point of contact updated", meta: `${name.trim()}${designation ? ` — ${designation.trim()}` : ""}`, csmId })
+  const after = { name: patch.name, designation: patch.designation, phone: patch.phone, email: patch.email,
+    minProactive: canSetTarget ? patch.min_proactive_per_month : contact.minProactive };
+  const changes = contactChanges(contact, after);
+  const who = `${name.trim()}${designation ? ` — ${designation.trim()}` : ""}`;
+  logActivity(contact.labId, { kind: "Contact Updated", title: "Point of contact updated",
+    meta: changes.length ? `${who} · ${contactChangesText(changes)}` : `${who} · nothing changed`, details: { changes }, csmId })
     .catch((err) => console.error(err));
 }
 

@@ -4,7 +4,7 @@ import { useSessionState } from "../lib/useSessionState";
 import { useKpiData } from "../lib/useKpiData";
 import { useChartTooltip } from "../lib/useChartTooltip";
 import { useScopedCsm } from "../lib/useScopedCsm";
-import { clientGroups, countedLabs } from "../lib/labRollup";
+import { clientGroups, countedLabs, isOutOfBook } from "../lib/labRollup";
 import { filterLabsByLabType, LAB_TYPES } from "../lib/labs";
 import { KPI_DEFS, computeKpis, scoreKpis, targetFor, saveKpiSettings } from "../lib/kpi";
 import { GRANULARITIES, periodsFor, periodContaining, previousPeriod, isFuture } from "../lib/periods";
@@ -22,6 +22,9 @@ import ClearFilters from "../components/ClearFilters";
 const CSM_ON_TARGET = 90; // "CSMs at 90%+" tile
 const avg = (vals) => { const v = vals.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 const LINE = "var(--stg-plan-2)";
+// Churned / Transferred labs are out of the CS book (decision Dec 28 2026): a client group keeps only its live labs, and a
+// client with none left is dropped. Only Retention and Collection still read the full groups (see measure()).
+const liveOnly = (groups) => groups.map((g) => ({ ...g, labs: g.labs.filter((l) => !isOutOfBook(l)) })).filter((g) => g.labs.length);
 
 export default function KpiView({ labs: allLabs, modules, plans, viewer, idByName, onOpenLab, showToast }) {
   const { isHead, teamNames } = useScopedCsm(viewer, "kpi");
@@ -61,10 +64,14 @@ export default function KpiView({ labs: allLabs, modules, plans, viewer, idByNam
 
   // `groups` = the clients measured (clientGroups). A CSM's are narrowed to the labs they handle.
   function measure(groups, tasks, p, csmId) {
-    const subsetLabs = groups.flatMap((g) => g.labs);
-    const atP = groups.map((g) => clientScores(g, p));
+    const subsetLabs = groups.flatMap((g) => g.labs); // Retention + Collection: churned / transferred labs included
+    const live = liveOnly(groups);
+    const liveLabs = live.flatMap((g) => g.labs);
+    const outIds = new Set(subsetLabs.filter(isOutOfBook).map((l) => l.id));
+    const atP = live.map((g) => clientScores(g, p));
     const scores = { adoption: avg(atP.map((s) => s?.adoptionPct)), expansion: avg(atP.map((s) => s?.expansionPct)), clients: atP.filter(Boolean).length };
-    const kpis = computeKpis({ labs: subsetLabs, tasks, scores, period: p, data });
+    const clients = live.filter((g) => !isOutOfBook(g.top)).map((g) => g.top);
+    const kpis = computeKpis({ labs: subsetLabs, liveLabs, clients, tasks: tasks.filter((t) => !outIds.has(t.labId)), scores, period: p, data });
     return { kpis, ...scoreKpis(kpis, settings.weights, (key) => targetFor(settings, key, csmId)) };
   }
   const csmGroups = (name) => clientGroups(labs, name);
@@ -107,9 +114,9 @@ export default function KpiView({ labs: allLabs, modules, plans, viewer, idByNam
   return (
     <div>
       <h1 className="page-title">KPI Management
-        <InfoTip>Six KPIs, each a % for the period. Points = actual ÷ target (at most 100%) × weight. The KPI score = points earned ÷ weights counted × 100; a KPI with nothing to measure in the period is left out. Hover ⓘ on each KPI for how it's measured.</InfoTip>
+        <InfoTip>Seven KPIs, each a % for the period (Feedback starts at weight 0 until a Lead gives it one). Churned and Transferred labs are left out of every KPI except Retention and Collection. Points = actual ÷ target (at most 100%) × weight. The KPI score = points earned ÷ weights counted × 100; a KPI with nothing to measure in the period is left out. Hover ⓘ on each KPI for how it's measured.</InfoTip>
       </h1>
-      <p className="page-sub">Track core CSM performance across Adoption, POC check-ins, Retention, Expansion, Collection and Task Closure.</p>
+      <p className="page-sub">Track core CSM performance across Adoption, POC check-ins, Retention, Expansion, Collection, Task Closure and Feedback.</p>
       {filters}
       {body}
       {settingsOpen && <KpiSettingsModal settings={settings} names={teamNames} idByName={idByName} onClose={() => setSettingsOpen(false)}
@@ -211,7 +218,7 @@ function KpiCards({ cur, prev, settings, csmId, showPoints, onCollection }) {
 function TeamDashboard({ names, labs, period, compare, trendPeriods, forCsm, forTeam, csmGroups, settings, data, clientScores, tip, onOpenCsm, onCollection }) {
   const team = forTeam(period), teamPrev = forTeam(compare);
   const rows = names.map((name) => {
-    const gs = csmGroups(name);
+    const gs = liveOnly(csmGroups(name));
     return { name, labs: gs.flatMap((g) => g.labs), mrr: gs.reduce((s, g) => s + g.mrrINR, 0), m: forCsm(name, period) };
   }).filter((r) => r.labs.length);
   const totalMrr = clientGroups(labs).reduce((s, g) => s + g.mrrINR, 0);
@@ -223,7 +230,7 @@ function TeamDashboard({ names, labs, period, compare, trendPeriods, forCsm, for
 
   // Attention list.
   const today = todayISO();
-  const groups = clientGroups(labs);
+  const groups = liveOnly(clientGroups(labs));
   const lowAdoption = groups.filter((g) => { const v = clientScores(g, period)?.adoptionPct; return v != null && v < 50; });
   const cutoff = daysFromTodayISO(-30);
   const noCheckin = countedLabs(labs).filter((l) => !(data.visitsByLab[l.id] || []).some((v) => v.visitDate >= cutoff));
@@ -300,7 +307,7 @@ function TeamDashboard({ names, labs, period, compare, trendPeriods, forCsm, for
 }
 
 function CsmReport({ name, isHead, onBack, period, compare, trendPeriods, forCsm, measure, csmGroups, settings, csmId, data, clientScores, tip, onOpenLab, onCollection }) {
-  const groups = csmGroups(name);
+  const groups = liveOnly(csmGroups(name)); // the client list, lab count and module bars: live labs only
   const labCount = groups.reduce((s, g) => s + g.labs.length, 0);
   const cur = forCsm(name, period), prev = forCsm(name, compare);
   const mrr = groups.reduce((s, g) => s + g.mrrINR, 0);
@@ -419,7 +426,9 @@ function KpiSettingsModal({ settings, names, idByName, onClose, onSaved }) {
       await onSaved();
     } catch (err) {
       setBusy(false);
-      setError(/kpi_/.test(err.message || "") ? "Run migration 0044_kpi_settings.sql in Supabase first." : err.message || "Couldn't save.");
+      const msg = err.message || "";
+      setError(/kpi_key_check/.test(msg) ? "Run migration 0060_poc_target_lead_only_feedback_kpi.sql in Supabase first (it adds the Feedback KPI)."
+        : /kpi_/.test(msg) ? "Run migration 0044_kpi_settings.sql in Supabase first." : msg || "Couldn't save.");
     }
   }
 

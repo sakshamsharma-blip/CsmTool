@@ -125,8 +125,10 @@ with the same context and follows the same rules. Read it fully before making ch
     Contraction** (every entry — Reporting Year also offers **All years** here only (Dec 17 2026) — search / lab / type / status / reason filters — the Type filter narrows only this table, Event Type above narrows the whole report, CSV export, row → drawer, lab name → that lab's timeline),
     **CSM Performance** (per CSM vs the compare year, a **Total** row with labs counted once and a **% of Total Loss** column = the CSM's
     total loss ÷ the team's — Dec 17 2026; click for month-wise, by-year, reasons and entries), **Reason Analysis**
-    (donut + ranked table, click → its labs; contraction by category), **Historical Trends** (24 months, quarterly year vs year,
-    year on year, CSM × year, CSV). Filters: Reporting Year, Compare With, Quarter, Event Type (+ My Labs / Team View, CSM, Lab
+    (donut + ranked table, click → its labs; contraction by category), **Historical Trends** (24 months — every bar labelled with its full amount since Dec 28 2026 —, then one full-width table per row:
+    Quarterly year vs year (MRR, Change, Churned labs / Contraction labs for each year), Year on year (Churn / Contraction MRR, Total,
+    **Change** vs the year before ▲ red / ▼ green, Recovered, Churned labs, Contraction labs), the same two **by region** (Domestic / ROW),
+    CSM × year, CSV). Filters: Reporting Year, Compare With, Quarter, Event Type (+ My Labs / Team View, CSM, Lab
     Type above). An event belongs to the CSM stored on it (the lab's CSM when logged).
   - **Transfer to Support** (decision Dec 17 2026; migration 0058): a lab moved from CS to the Support team is a third entry type,
     `churn_type = 'Transferred'` ("Transfer"), next to Churn and Contraction — **never a churn and never a loss**: `mrr_lost` and
@@ -171,6 +173,12 @@ with the same context and follows the same rules. Read it fully before making ch
     and in the money but not in the lab counts. Chart: Total (blue), Average per client (green, right axis), Previous Year (grey dashed), gaps
     kept. The table is ONE list, no pages (decision Dec 16 2026), with a count under it. Excel export (`exceljs`, loaded only on export): Summary, Monthly MRR, Quarterly, Half-Yearly, Yearly, Audit History (what RLS
     lets the person see). Session keys `reports.mrr*`. Demo mode keeps saves in memory (starts empty).
+  - **Dec 28 2026 additions**: Monthly cells show ▲ / ▼ vs the month before (billing currency, hover for the %); a **Total <year>** column
+    after Trend (the year's months added up, INR + USD, sortable). Comparison buttons in Monthly: MoM, YoY and **3-mo / 6-mo / 12-mo avg**
+    (rolling: the average of the last N months up to the latest started month vs the N months before — `ROLLING`, `windowEnding` in
+    `LabWiseMrr.jsx`). Quarterly / Half / Yearly cells show **end ▲x · avg ▲y**; there, and with the rolling buttons, the Trend column, cards,
+    counts and Net MRR Change use the AVERAGE (`avgBased`); plain MoM / YoY stay on period-end. The export carries the same (end + avg %
+    columns per period, Total columns).
 - **Lab identity, split on purpose**: `labs.id` is the internal primary key, set once at creation,
   referenced by every other table's `lab_id` foreign key — it is never renamed. `labs.lab_code` is
   the separate, freely-editable, user-facing "Lab ID" (unique; case-sensitive at the DB level,
@@ -332,7 +340,7 @@ with the same context and follows the same rules. Read it fully before making ch
   use `useSessionState` for anything the user would expect to survive a refresh. Clicking Total Labs in the sidebar
   still clears its search.
 - **Team View's CSM dropdown** (and Total Labs' CSM filter) lists only people who have labs (`viewer.csmsWithLabs`,
-  `teamNames` from `useScopedCsm`).
+  `teamNames` from `useScopedCsm`) and, since Dec 28 2026, only ACTIVE ones (disabled in User Management = hidden).
 - **InfoTip** (ⓘ) bubbles render in a portal on `<body>` (fixed, flip above near the bottom, long text scrolls), so
   a module row or card can't cut them off.
 - **City** (Add Lab / Lab Details) is a type-to-filter dropdown that follows the State (`components/CityPicker.jsx`):
@@ -347,11 +355,12 @@ with the same context and follows the same rules. Read it fully before making ch
   and scrolling cards can't clip it. Modals scroll when taller than the screen.
 - **Adoption Health** (Dashboard; decision Nov 4 2026, was Score Health on Overall): clients by Adoption pipeline score, 75%+ Healthy, 40–74% Needs Push, under 40% At Risk; a client with nothing counted is in no band. Other Overall-based bands (My Portfolio's labs by band, the Dashboard lab rings) are unchanged.
 - **Financial Reports → MRR Breakdown** starts with "CSM share of the book": per CSM, clients (parent labs, by the parent's CSM)
-  and MRR handled, each as % of the whole company, plus ARR and a Grand Total row (Nov 2026; no lab count).
+  and MRR handled, each as % of the whole company, plus ARR and a Grand Total row (Nov 2026; no lab count). Since Dec 28 2026 only
+  ACTIVE CSMs are listed and the % is of what active CSMs handle.
 - **Resources** (sidebar, `views/ResourcesView.jsx`, table `resources`): team-wide docs / training links + a
   roll-up of every module's links. Each resource has a **Region** — All / Domestic / ROW (0041); the region filter
   for Domestic or ROW also shows "All regions" resources.
-- **Total Labs**: default sort MRR high → low (in INR); columns Lab ID, Lab Name, Type, CSM Name, MRR, MRR %, Segment, Credit Days (Dec 11 2026),
+- **Total Labs**: default sort MRR high → low (in INR); columns Lab ID, Lab Name, Type, CSM Name, MRR, MRR %, Segment, Credit Days (Dec 11 2026), Payment Cycle (Dec 28 2026),
   Region, Lab Type, Status, Health, Lab Health (Sentiment), City, State, Country; the first columns stay frozen when scrolling sideways.
   **The Status filter starts on "All except Transferred"** (decision Dec 17 2026; session key `labs.filters.v2`): transferred labs (and transferred
   child labs) are hidden from the list until Status is set to All Status / Transferred; a "N transferred labs hidden · Show" line says so; Clear
@@ -386,14 +395,19 @@ with the same context and follows the same rules. Read it fully before making ch
   / System Administrator; Signing Doctor - Pathology / - Radiology; Laboratory Manager / Technical Manager; Radiology Manager / Imaging
   Center Manager; Front Office / Billing Supervisor; Quality Manager; Finance / Accounts Manager; Inventory Manager. Older wording is kept
   until edited. **Minimum Proactive Check-ins per Month** is a number typed PER POC (`lab_contacts.min_proactive_per_month`, 0042;
-  null = no target). Done this month = the lab's Proactive check-ins in the current month whose Person Contacted matches the POC's name
+  null = no target). **Only a CSM Lead / Manager / Admin sets or changes it** (decision Dec 28 2026): the box is disabled / hidden for a plain CSM
+  on Points of Contact, Log Check-in's new POC, Feedback's + Add POC and the Testimonials POC picker (`canSetTarget` on
+  `addLabContact` / `updateLabContact`), and the trigger `lab_contacts_target_lead_only` (0060) rejects a CSM insert with a target or a CSM
+  update that changes it. Editing a POC writes "Contact Updated" to Lab History with each field old → new (`contactChanges`, `details.changes`). Done this month = the lab's Proactive check-ins in the current month whose Person Contacted matches the POC's name
   (`pocMonthStatus` / `pocCompliance` in `lib/labContacts.js`); shown as done / left on the Points of Contact tab and as a per-CSM
   compliance table on the Dashboard (done is capped at each POC's target).
-- **Check-in dates** — ⚠ **TEMPORARILY RELAXED (Nov 2026)**: `ALLOW_BACKDATED_CHECKINS = true` in `lib/dates.js` allows any past date (future still blocked) while earlier data is entered; the owner will ask to set it back to `false`. The normal rule (Oct 30 2026): Log Check-in, a logged offline visit, and edits to either can only be dated **today or yesterday**
+- **Check-in dates** — back ON from Dec 28 2026 (`ALLOW_BACKDATED_CHECKINS = false` in `lib/dates.js`; it was relaxed in Nov 2026 while earlier data was entered). The rule (Oct 30 2026): Log Check-in, a logged offline visit, and edits to either can only be dated **today or yesterday**
   (`checkinDateBounds` / `isCheckinDateAllowed` in `lib/dates.js`; UI-enforced, no database check). An edit keeps its existing date
   unless the date is changed. Applies to Proactive and Reactive alike; Leads / Admins are not exempt.
 - **Dashboard churn tiles** (overall and per CSM): Churn Count, MRR Churned, ARR Churned, MRR Contraction, MRR
-  Churn % (= MRR Churned ÷ current Total MRR of the view), all time from **confirmed** `churn_log` events, by the lab's CSM.
+  Churn % (= MRR Churned ÷ current Total MRR of the view), from **confirmed** `churn_log` events, by the lab's CSM. A **year picker**
+  (Dec 28 2026, session key `dashboard.churnYear`): this year (default), earlier years with events, All time; the By CSM table follows it.
+  MRR Churn % always divides by TODAY's Total MRR (owner's choice, no MRR history before Nov 2026).
 - Financial Reports hides people with no labs.
 - **Adoption vs Expansion (per lab)**: In plan = Adoption (tracked only by rollout status, never pitched);
   Not in plan = Expansion (pitched through To Do → Pitching → In Progress → Added → Not Required, plus the
@@ -454,6 +468,24 @@ with the same context and follows the same rules. Read it fully before making ch
   unpaid amount due today … 6 days ahead). A lab's Collections tab shows the same. The Dashboard's Collections Aging chart uses it too and now
   counts invoices (it used to read only the old manual items). Due today is not counted as Overdue. The connector's `collections_overview`
   gives each open invoice the same status.
+- **Collections tabs** (decision Dec 28 2026; ONE sidebar item, four tabs, session key `collections.tab`; rules in `lib/collectionReport.js` (pure,
+  tested on their own), screens in `components/CollectionReport.jsx`, page `views/CollectionsView.jsx`). Read only from invoices — nothing new stored,
+  no migration, never touches MRR (until the central-dashboard API fills the same invoices). **Lab-wise View**: one row per CLIENT (child labs'
+  invoices in the parent's row), one cell per month of the year (Year picker in the scope row, `collections.year`): Paid / Part paid ("$x due") /
+  Upcoming / Due today / Overdue / Critical (same status rules as above), **Covered** (months after a Quarterly / Half-Yearly / Annual invoice's own
+  month, before the next is due — `coversMonth`; a Monthly covers only its month), **To be raised** (up to the current month, from the client's FIRST
+  invoice on record — labs were added in Nov 2026 but invoices go back to Jan — not covered, no invoice; never for Churned / Transferred / Inactive).
+  Every amount is in full, **USD big with INR in brackets under it** (owner, Dec 28 2026; `Money` in `CollectionReport.jsx`), never compacted. Avg TAT /
+  Credit chip ("12 / 15"; red when over): **TAT = settlement date − invoice date** for fully collected invoices with a settlement date. Tiles: Total
+  Billed, Collected (% of billed), Outstanding, Overdue, Due This Week, Avg Collection TAT vs avg credit. Filters: search, status (+ "Has a month to be
+  raised"), TAT, payment cycle, segment; sortable; Total row; Excel export. Clicking a month opens its invoices (Log Reminder, Record payment → the
+  lab's Collections tab); "To be raised" opens the lab's Collections tab with **Enter Manually pre-filled** (that month, the last invoice's type and
+  amounts; sessionStorage `collections.raiseInvoice`, read in LabDetailView). **CSM-wise Summary**: billed vs collected bars, where the clients stand
+  today, TAT by settlement month, and a table per active CSM (Coll. % = collected ÷ billed for the year's invoices — separate from the KPI's
+  Collection, which goes by due date; Avg TAT / credit; overdue labs; open "Payment follow-up" tasks; **Excellent** 90%+ and within credit · **On
+  track** 80%+ and within credit · **At risk** otherwise — `performanceOf`); row click → that CSM's Lab-wise View. **Aging Analysis**: every unpaid
+  invoice today (any year) in Not due yet / 1–15 / 16–29 / 30–60 / 61–90 / 90+ days, tiles + by CSM + the invoice list (click to narrow).
+  **Follow-ups** = the earlier Collections list, unchanged. **Region → Country → State → City** filters (session `collections.region/country/state/city`, each offering only what exists inside the choices before it, by the client's location) sit above the tabs and narrow all four tabs and their tiles. Demo mode now shows Collections with sample invoices (`buildDemoInvoices`, memory only).
 - **Adoption Template editing**: changes to a module (name, weight, description) and its parameters (type,
   category, weight, name, description, add/remove) are a DRAFT until "Save Changes"; "Discard" reverts. Plan
   ticks ("Apply Rules"/"Plans") and the module-total Rescale still apply straight away. Modules are ordered by
@@ -487,7 +519,14 @@ with the same context and follows the same rules. Read it fully before making ch
   Collections row, which is only read as a fallback for the charge. The manual "Add item" and trial→chargeable conversion in
   Collections still exist for those older / manual rows.
 - **Lab History** (`activity_log`) is meant to capture everything that happens to a lab, whether
-  logged manually (a check-in) or as a side effect of any other action anywhere in the app.
+  logged manually (a check-in) or as a side effect of any other action anywhere in the app. Long details are cut to 2 lines with
+  "Show more" (Dec 28 2026, `ActivityDetails` in `LabDetailView.jsx`) so Performed By stays in view; an entry with `details.changes` lists each
+  field old → new.
+- **Apply to child labs** (Dec 28 2026, `LabAdoptionTab.jsx` `applyStatusToChildren`): on a PARENT's Adoption tab, an In-plan stage change can
+  tick "Apply to child labs (N)" (off by default): the same stage + comment goes to each child where that parameter is In plan / purchased and
+  behind that stage (forward-only — a child already there or ahead, Not in plan or lost is skipped and named in the toast). Only the parent gets
+  a task: children's changes pass `noNewTask` (`setParamStatus` → `syncItemTask(…, createIfMissing = false)`), an existing child task is still
+  updated / closed.
 - **CSM scoping**: a CSM sees only their own labs; a Lead / Manager / Admin **opens on Team View** on every screen
   (decision Nov 25 2026, `useScopedCsm`'s default) and can switch to My Labs or filter by CSM; the choice is remembered per screen for the browser tab. This pattern (`useScopedCsm`) is used consistently across
   Dashboard, My Portfolio, Collections, Expansion, Visits, and Tasks — any new portfolio-wide
@@ -520,7 +559,7 @@ with the same context and follows the same rules. Read it fully before making ch
   Lost deals are left out, every other status counts. The list has Billing and One-time Value columns and a Billing filter; Analytics shows it only as a
   faint "+ One-time <year>" line under the Expansion MRR tile. Feature purchases are always Recurring. **Expansion Tasks** there is `TasksView` itself with `fixedSource="Expansion"`, so it can't drift from Tasks.
 - **Score history**: there is no snapshot table and no scheduled job. A past score = today's `param_states` / `pitch_status` with every later `param_changes` row undone (`lib/scoreHistory.js`), scored by the normal rules with TODAY's template weights and Plans, so changing a weight changes past numbers too. A lab counts only from `labs.created_at`. Any new code that changes a parameter's stage or In plan must keep writing `param_changes` in the formats that file parses.
-- **KPI Management** (sidebar, `views/KpiView.jsx`, `lib/kpi.js`, migration 0044 `kpi_settings` / `kpi_csm_targets`; decision Nov 2 2026). Starting weight / target: Adoption 30 / 75, POC Check-in 10 / 90, Retention 20 / 100, Expansion 15 / 70, Collection 15 / 95, Task Closure 10 / 90. Adoption and Expansion = average pipeline score of the clients at period end. POC Check-in = Proactive check-ins done ÷ owed from each POC's monthly minimum (done capped per POC per month; a running month's full minimum counts). Retention = 1 − (confirmed MRR Churned + Contraction in the period) ÷ MRR at the period's start (from `mrr_snapshot`, billing-mode aware, INR). Collection = invoices due in the period so far, plus later ones in the period already fully collected (an early payment counts straight away — decision Dec 11 2026): collected ÷ total, INR. Clicking the Collection tile's "N invoices due · view" (team or CSM) or a client's Collection cell opens the invoices behind it (`CollectionDrawer` in `KpiView.jsx`): counted ones with collected / pending / status, then those due later in the period, not counted yet. Task Closure = the owner's one-off tasks: Done ÷ (Done + past due). With a due date it belongs to the period it's due in (closed early counts straight away, open counts once Overdue — after its due date, or today after its due time); with none it counts in the period it was closed (decision Nov 4 2026), and not while open; recurring left out. Points = min(actual ÷ target, 100%) × weight; KPI score = points ÷ weights counted × 100, a KPI with nothing to measure is left out. Weights (total exactly 100) and team targets are Lead / Admin editable, with optional per-CSM target overrides; not versioned, so a new target also re-reads past periods. If those tables can't be read, the defaults in `lib/kpi.js` apply. A plain CSM sees only their own report. No photos of people. The sidebar's Planned section (Automation, Settings) was removed.
+- **KPI Management** (sidebar, `views/KpiView.jsx`, `lib/kpi.js`, migration 0044 `kpi_settings` / `kpi_csm_targets`; decision Nov 2 2026). Starting weight / target: Adoption 30 / 75, POC Check-in 10 / 90, Retention 20 / 100, Expansion 15 / 70, Collection 15 / 95, Task Closure 10 / 90. Adoption and Expansion = average pipeline score of the clients at period end. POC Check-in = Proactive check-ins done ÷ owed from each POC's monthly minimum (done capped per POC per month; a running month's full minimum counts). Retention = 1 − (confirmed MRR Churned + Contraction in the period) ÷ MRR at the period's start (from `mrr_snapshot`, billing-mode aware, INR). Collection = invoices due in the period so far, plus later ones in the period already fully collected (an early payment counts straight away — decision Dec 11 2026): collected ÷ total, INR. Clicking the Collection tile's "N invoices due · view" (team or CSM) or a client's Collection cell opens the invoices behind it (`CollectionDrawer` in `KpiView.jsx`): counted ones with collected / pending / status, then those due later in the period, not counted yet. Task Closure = the owner's one-off tasks: Done ÷ (Done + past due). With a due date it belongs to the period it's due in (closed early counts straight away, open counts once Overdue — after its due date, or today after its due time); with none it counts in the period it was closed (decision Nov 4 2026), and not while open; recurring left out. **Feedback** (Dec 28 2026, migration 0060 adds `'feedback'` to the `kpi_settings` key check; weight 0 / target 90 to start) = client-months with a feedback rating (1–5, NPS not counted) ÷ client-months owed in the period, live clients only, from the client's `created_at`. **Churned / Transferred labs** (`isOutOfBook`) are left out of the client counts, the client-wise table, Adoption, Expansion, POC Check-in, Feedback and Task Closure (Dec 28 2026); they stay in Retention and Collection. **Disabled CSMs** (`profiles.active = false`) are hidden from KPI (CSM count, scores, scorecard, per-CSM targets — saving targets drops their overrides) and from every Team View CSM dropdown (`viewer.csmsWithLabs` filters them, App.jsx); User Management still lists them. Points = min(actual ÷ target, 100%) × weight; KPI score = points ÷ weights counted × 100, a KPI with nothing to measure is left out. Weights (total exactly 100) and team targets are Lead / Admin editable, with optional per-CSM target overrides; not versioned, so a new target also re-reads past periods. If those tables can't be read, the defaults in `lib/kpi.js` apply. A plain CSM sees only their own report. No photos of people. The sidebar's Planned section (Automation, Settings) was removed.
 
 - **Sidebar icons** (Nov 2026): `components/NavIcons.jsx`, inline SVG glyphs on coloured tiles (`--ic-*` in `index.css`), not emoji. New sidebar items add a glyph there.
 
@@ -568,8 +607,10 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Still conceptual / not real yet**: Zoho Books sync for Collections (currently simulated/
   manual), full Plan CRUD beyond toggling module/param membership. **Support & Tickets** is a sidebar link that opens
   Flow (https://creliohealthflow.vercel.app/, the CS ↔ Product escalation tracker) in a new tab.
-- Latest migration: `0059_contraction_approval.sql` (trigger: every CSM entry incl. contractions is a request) — **applied Dec 17 2026**;
-  0001–0059 are applied (0057 on Dec 16, 0058 and 0059 on Dec 17 2026). After 0035 the RLS helpers are `private.current_profile_id()`, `private.is_lead_or_admin()`,
+- Latest migration: `0060_poc_target_lead_only_feedback_kpi.sql` (POC target Lead-only trigger + `feedback` KPI key) — **applied Dec 28 2026**;
+  0001–0060 are applied. Also run Dec 28 2026: `scripts/one-off/2026-12-28_delete_six_labs.sql` (deleted 6 unwanted child labs of
+  Hrushikesh Shinde — 11520, 2703, 3974, 469, 470, 12851 — with guards; not a migration). Before that: `0059_contraction_approval.sql` (trigger: every CSM entry incl. contractions is a request) — **applied Dec 17 2026**;
+  (0057 on Dec 16, 0058 and 0059 on Dec 17 2026.) After 0035 the RLS helpers are `private.current_profile_id()`, `private.is_lead_or_admin()`,
   `private.is_admin()` (not API-exposed) — new policies must call those, not `public.*`. Applied
   migrations are now listed in `supabase_migrations.schema_migrations` — when you run a new file, also add its row
   there (see the note at the top of 0026).

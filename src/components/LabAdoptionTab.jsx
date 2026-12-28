@@ -28,7 +28,7 @@ const barColor = (v) => (v == null ? "var(--surface-3)" : v >= 85 ? "var(--ok)" 
 // parameters move through the In-plan statuses, Not-in-plan ones through the Expansion stages until purchased.
 // EVERY change asks for a comment and saves immediately; the newest comment shows under the parameter and
 // clicking the parameter name opens its full audit trail.
-export default function LabAdoptionTab({ lab, modules, plans, idByName, currentCSM, myProfileId, isHead, showToast, onPatchLab, onChanged }) {
+export default function LabAdoptionTab({ lab, modules, plans, idByName, currentCSM, myProfileId, isHead, showToast, onPatchLab, onChanged, childLabs = [] }) {
   const plan = plans.find((p) => p.id === lab.plan) || plans[0];
   const csmId = idByName?.[currentCSM] || idByName?.[lab.csm];
   const nameById = useMemo(() => Object.fromEntries(Object.entries(idByName || {}).map(([n, id]) => [id, n])), [idByName]);
@@ -124,8 +124,38 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
       title: `${r.def.name}: ${r.status} → ${status}`,
       label: status === "Adopted" ? "Adoption note — how it's being used" : undefined,
       askDue: STATUS_ACTIVE.includes(status),
-      apply: async (comment, due) => { await setParamStatus(lab.id, r, status, comment, csmId, { canStepBack: isHead, due }); await afterChange(`${r.def.name}: ${status}.`); },
+      childCount: childLabs.length,
+      apply: async (comment, due, toChildren) => {
+        await setParamStatus(lab.id, r, status, comment, csmId, { canStepBack: isHead, due });
+        if (!toChildren || !childLabs.length) { await afterChange(`${r.def.name}: ${status}.`); return; }
+        const res = await applyStatusToChildren(r, status, comment);
+        const skipped = res.skipped.length ? ` Skipped ${res.skipped.length}: ${res.skipped.map((x) => `${x.lab.name} (${x.why})`).join(", ")}.` : "";
+        await afterChange(`${r.def.name}: ${status} — also set on ${res.applied.length} of ${childLabs.length} child lab${childLabs.length === 1 ? "" : "s"}.${skipped}`);
+      },
     });
+  }
+  // "Apply to child labs" (decision Dec 28 2026): the same stage and comment on every child lab, each with its own history and
+  // Lab History entry. A child is skipped when the item is Not in plan there (or lost), it's already at that stage, or it's
+  // further ahead (the stage only moves forward — never stepped back from here). Children get no new item task: only the
+  // parent has one; a task a child already has is updated or closed as usual.
+  async function applyStatusToChildren(r, status, comment) {
+    const applied = [], skipped = [];
+    for (const child of childLabs) {
+      try {
+        const [a, p] = await Promise.all([fetchLabAdoption(child.id), fetchLabPitchStatus(child.id)]);
+        const childPlan = plans.find((x) => x.id === child.plan) || plans[0];
+        const cr = computeLabScores(modules, childPlan, a, p).moduleResults.flatMap((m) => m.params).find((x) => x.key === r.key);
+        if (!cr || !((cr.inPlan || cr.purchased) && !cr.lost)) { skipped.push({ lab: child, why: "Not in plan" }); continue; }
+        if (cr.status === status) { skipped.push({ lab: child, why: "already there" }); continue; }
+        const opt = statusOptions(cr, { canStepBack: false }).find((o) => o.value === status);
+        if (!opt || opt.disabled) { skipped.push({ lab: child, why: `already at ${cr.status}` }); continue; }
+        await setParamStatus(child.id, cr, status, comment, csmId, { canStepBack: false, noNewTask: true });
+        applied.push(child);
+      } catch (err) {
+        skipped.push({ lab: child, why: err.message || "couldn't save" });
+      }
+    }
+    return { applied, skipped };
   }
   function askPitch(r, to, mod) {
     if (r.pitch === to) return;
@@ -257,9 +287,10 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
           hint={pendingComment.hint}
           label={pendingComment.label}
           askDue={pendingComment.askDue}
+          childCount={pendingComment.childCount || 0}
           onClose={() => setPendingComment(null)}
-          onConfirm={async (comment, due) => {
-            try { await pendingComment.apply(comment, due); setPendingComment(null); }
+          onConfirm={async (comment, due, toChildren) => {
+            try { await pendingComment.apply(comment, due, toChildren); setPendingComment(null); }
             catch (err) { showToast(`⚠ ${err.message}`); }
           }}
         />
@@ -307,15 +338,16 @@ export default function LabAdoptionTab({ lab, modules, plans, idByName, currentC
   );
 }
 
-function CommentRequiredModal({ title, hint, label, askDue, onClose, onConfirm }) {
+function CommentRequiredModal({ title, hint, label, askDue, childCount = 0, onClose, onConfirm }) {
   const [comment, setComment] = useState("");
   const [due, setDue] = useState("");
+  const [toChildren, setToChildren] = useState(false); // "Apply to child labs" — optional, off by default
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
   async function confirm() {
     if (!comment.trim()) { setError(true); return; }
     setSaving(true);
-    try { await onConfirm(comment.trim(), askDue ? due || null : null); } finally { setSaving(false); }
+    try { await onConfirm(comment.trim(), askDue ? due || null : null, childCount > 0 && toChildren); } finally { setSaving(false); }
   }
   return (
     <Modal open title={title} onClose={saving ? () => {} : onClose} actions={[
@@ -329,6 +361,13 @@ function CommentRequiredModal({ title, hint, label, askDue, onClose, onConfirm }
           placeholder={HINTS.adoptionComment} />
       </div>
       {askDue && <TaskDueField value={due} onChange={setDue} style={field} />}
+      {childCount > 0 && (
+        <label className="apply-children">
+          <input type="checkbox" checked={toChildren} onChange={(e) => setToChildren(e.target.checked)} />
+          <span><b>Apply to child labs</b> ({childCount}) — the same stage and comment on each child lab. Children where it's Not in plan, already
+            there or further ahead are skipped; only this lab gets a task.</span>
+        </label>
+      )}
       {error && <div style={{ color: "var(--bad)", fontSize: 12, marginTop: 8 }}>A comment is required.</div>}
       <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 8 }}>Saved to this parameter's history and the lab's Lab History.</div>
     </Modal>

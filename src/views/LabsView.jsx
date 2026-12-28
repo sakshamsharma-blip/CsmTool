@@ -68,7 +68,8 @@ const LAB_COLS = [
   { key: "type", label: "Type", width: 96 }, { key: "csm", label: "CSM Name", width: 130 },
   { key: "mrr", label: "MRR", width: 170 }, { key: "mrrPct", label: "MRR %", width: 84, title: "This account's share of Total MRR" },
   { key: "segment", label: "Segment", width: 90 },
-  { key: "creditDays", label: "Credit Days", width: 104, title: "Days the lab has to pay an invoice" }, { key: "region", label: "Region", width: 96 },
+  { key: "creditDays", label: "Credit Days", width: 104, title: "Days the lab has to pay an invoice" },
+  { key: "paymentCycle", label: "Payment Cycle", width: 120, title: "How often the lab is billed (Lab Details → Payment Cycle)" }, { key: "region", label: "Region", width: 96 },
   { key: "labType", label: "Lab Type", width: 170 }, { key: "status", label: "Status", width: 104 },
   { key: "health", label: "Health", width: 100 },
   { key: "sentiment", label: "Lab Health (Sentiment)", width: 180, title: "Auto, from logged visit/check-in sentiment — separate from Health" },
@@ -224,6 +225,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
         <td className="mrr-cell" title="Share of Total MRR">{totalMRR > 0 ? `${((toINR(l.mrr, l.region) / totalMRR) * 100).toFixed(2)}%` : "—"}</td>
         <td><span className="seg-badge" style={{ background: seg.color }}>{seg.code}</span></td>
         <td>{l.creditDays ? `${l.creditDays} days` : "—"}</td>
+        <td>{l.paymentCycle || "—"}</td>
         <td>{l.region}</td>
         <td>{l.labType || <span style={{ color: "var(--text-faint)" }}>—</span>}</td>
         <td><span className={`status-pill ${statusPillClass(l.status)}`}>{l.status}</span>

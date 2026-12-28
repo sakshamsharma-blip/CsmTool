@@ -863,3 +863,212 @@ test("Contraction approval: a Lead approves or rejects a single request from the
   await expect(page.getByText(/Churn request rejected/)).toBeVisible();
   await expect(page.locator(".appr-item")).toHaveCount(0);
 });
+
+// ---- Dec 28 2026 changes ----
+
+test("Churn Report → Historical Trends: separate churned / contraction counts, a Year on year Change column and region tables", async ({ page }) => {
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Churn Report" }).click();
+  await page.locator(".churn-subtabs .tabbtn", { hasText: "Historical Trends" }).click();
+  await expect(page.getByText(/Quarterly — \d{4} vs \d{4}/).first()).toBeVisible();
+  await expect(page.getByText(/Quarterly by region — /).first()).toBeVisible();
+  await expect(page.getByText(/Year on year by region/).first()).toBeVisible();
+  await expect(page.getByText(/Churned \/ contraction labs/i)).toHaveCount(0); // the old "6 / 8" column is gone
+  const year = new Date().getFullYear();
+  await expect(page.locator("th", { hasText: `Contraction labs ${year}` }).first()).toBeVisible();
+  await expect(page.locator("th", { hasText: `Churned labs ${year}` }).first()).toBeVisible();
+  // Year on year: churned + contraction lab counts and a Change column.
+  const yoyHead = page.locator("table").filter({ has: page.locator("th", { hasText: "Recovered" }) }).first().locator("thead");
+  await expect(yoyHead).toContainText("Change");
+  await expect(yoyHead).toContainText("Churned labs");
+  await expect(yoyHead).toContainText("Contraction labs");
+  // Region tables list Domestic and ROW.
+  await expect(page.locator("td", { hasText: /^Domestic$/ }).first()).toBeVisible();
+  await expect(page.locator("td", { hasText: /^ROW$/ }).first()).toBeVisible();
+});
+
+// (The Dashboard's churn year picker needs a database — Dashboard is a placeholder in demo mode.)
+test("Total Labs shows a Payment Cycle column after Credit Days", async ({ page }) => {
+  const heads = page.locator("table thead th");
+  await expect(heads.filter({ hasText: "Payment Cycle" }).first()).toBeVisible();
+  const texts = (await heads.allInnerTexts()).map((t) => t.trim().toUpperCase());
+  expect(texts.indexOf("PAYMENT CYCLE")).toBe(texts.indexOf("CREDIT DAYS") + 1);
+});
+
+test("Lab-wise MRR: month arrows, a Total column, end + avg change and the rolling 3 / 6 / 12-month averages", async ({ page }) => {
+  await nav(page, "Financial Reports");
+  await page.locator(".tabbtn", { hasText: "Lab-wise MRR" }).click();
+  await page.getByLabel("Search the table").fill("iGenetic");
+  const row = page.locator(".lwm-table tbody tr", { hasText: "iGenetic" }).first();
+  const month = new Date().getMonth();
+  if (month === 0) return; // January: no earlier month in this year's table
+  const editMonth = async (index, amount) => {
+    await row.locator(".lwm-cell").nth(index).locator(".lwm-pencil").click();
+    const modal = page.locator(".modal-box.show");
+    await modal.getByRole("button", { name: "₹ INR" }).click();
+    await modal.getByLabel("Monthly MRR").fill(String(amount));
+    await modal.getByRole("button", { name: "Save" }).click();
+    await expect(modal).toHaveCount(0);
+  };
+  await editMonth(month - 1, 50000);
+  await editMonth(month, 60000);
+  // ▲ on the month that went up; none on the first month (nothing before it).
+  await expect(row.locator(".lwm-cell").nth(month).locator(".lwm-arrow.lwm-up")).toHaveText("▲");
+  await expect(row.locator(".lwm-cell").nth(month - 1).locator(".lwm-arrow")).toHaveCount(0);
+  // Total = the year's months added up.
+  await expect(page.locator(".lwm-table thead th", { hasText: /^Total \d{4}/ })).toBeVisible();
+  await expect(row).toContainText("₹1,10,000");
+  // Rolling averages compare averages, and say so.
+  for (const n of [3, 6, 12]) await expect(page.locator(".lwm-seg button", { hasText: `${n}-mo avg` })).toBeVisible();
+  await page.locator(".lwm-seg button", { hasText: "3-mo avg" }).click();
+  await expect(page.locator(".lwm-compare").first()).toContainText("average MRR");
+  await expect(page.locator(".lwm-table thead")).toContainText("Trend (3-mo avg)");
+  await expect(page.locator(".lwm-tiles .slabel", { hasText: "Increased MRR (3-mo avg)" })).toBeVisible();
+  await page.locator(".lwm-seg button", { hasText: /^MoM/ }).click();
+  await expect(row.locator(".lwm-trend")).toContainText("▲ +20.0%");
+  // Quarterly cells show the end and the average change.
+  await page.locator(".lwm-seg button", { hasText: "Quarterly" }).click();
+  await expect(page.locator(".lwm-table thead")).toContainText("Trend (QoQ)");
+  await expect(row).toContainText("avg No data"); // this quarter vs the last: the average change, and the end change under it
+  await expect(row).toContainText("end No data");
+});
+
+// Log Check-in needs a database in demo mode, so the date rule is checked on its own.
+test("Check-ins can be dated today or yesterday only", async () => {
+  const { checkinDateBounds, isCheckinDateAllowed, ALLOW_BACKDATED_CHECKINS } = await import("../src/lib/dates.js");
+  const iso = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  expect(ALLOW_BACKDATED_CHECKINS).toBe(false);
+  expect(checkinDateBounds()).toEqual({ min: iso(-1), max: iso(0) });
+  expect(isCheckinDateAllowed(iso(0))).toBe(true);
+  expect(isCheckinDateAllowed(iso(-1))).toBe(true);
+  expect(isCheckinDateAllowed(iso(-2))).toBe(false);
+  expect(isCheckinDateAllowed(iso(1))).toBe(false);
+});
+
+test("Only a CSM Lead sets a POC's monthly check-in target (Feedback → + Add POC)", async ({ page }) => {
+  const openAddPoc = async () => {
+    await nav(page, "Feedback & NPS");
+    await page.getByRole("button", { name: "+ Record feedback" }).click();
+    const modal = page.locator(".modal-box.show");
+    await modal.locator(".ss-input").first().click();
+    await page.locator(".ss-list [role=option]").first().click();
+    await modal.getByRole("button", { name: "+ Add POC" }).click();
+    return modal;
+  };
+  // Rahul Barge (Lead): the target box is there.
+  let modal = await openAddPoc();
+  await expect(modal.getByPlaceholder("Minimum proactive check-ins per month (optional)")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("DEMO MODE")).toBeVisible();
+  // A plain CSM: no target box.
+  await page.locator(".csm-switcher").selectOption("Suraj Todkar");
+  modal = await openAddPoc();
+  await expect(modal.getByPlaceholder("Name *")).toBeVisible();
+  await expect(modal.getByPlaceholder("Minimum proactive check-ins per month (optional)")).toHaveCount(0);
+});
+
+// ---- Collections report (Dec 28 2026): the rules behind Lab-wise View / CSM-wise Summary / Aging ----
+// Collections needs a database in demo mode, so the rules are checked on their own (lib/collectionReport.js is pure).
+test("Collections report: month cells, covered months, to be raised, TAT and totals", async () => {
+  const R = await import("../src/lib/collectionReport.js");
+  const Y = new Date().getFullYear() - 1; // last year: every due date is in the past
+  const inv = (id, labId, type, date, total, collected, settled) => ({ id, labId, invoiceType: type, invoiceDate: date, dueDate: date, total, subTotal: total, collectedManual: collected, settlementDate: settled || null });
+  const client = { id: "P", name: "Parent", status: "Active", creditDays: 15, region: "Domestic", csm: "Asha", children: [{ id: "C", region: "Domestic" }] };
+  const invoices = [
+    inv("1", "P", "Monthly", `${Y}-01-10`, 1000, 1000, `${Y}-01-20`),   // paid in 10 days
+    inv("2", "P", "Monthly", `${Y}-02-10`, 1000, 400),                   // part paid
+    inv("3", "C", "Quarterly", `${Y}-04-05`, 3000, 3000, `${Y}-05-05`), // the child's invoice counts in the parent's row; paid in 30 days
+    inv("9", "X", "Monthly", `${Y}-01-01`, 999, 0),                      // another client's — ignored
+  ];
+  // A Quarterly covers the two months after its own; a Monthly covers none.
+  expect(R.coversMonth(invoices[2], `${Y}-05`)).toBe(true);
+  expect(R.coversMonth(invoices[2], `${Y}-06`)).toBe(true);
+  expect(R.coversMonth(invoices[2], `${Y}-07`)).toBe(false);
+  expect(R.coversMonth(invoices[0], `${Y}-02`)).toBe(false);
+
+  const row = R.buildClientRow(client, invoices, Y, `${Y}-12`);
+  expect(row.cells.map((c) => c.kind)).toEqual(["paid", "part", "raise", "paid", "covered", "covered", "raise", "raise", "raise", "raise", "raise", "raise"]);
+  expect(row.cells[1].balanceINR).toBe(600);
+  expect(row.billedINR).toBe(5000);
+  expect(row.collectedINR).toBe(4400);
+  expect(row.outstandingINR).toBe(600);
+  expect(row.overdueINR).toBe(600);
+  expect(row.avgTat).toBe(20);
+  expect(row.toRaise).toBe(7);
+  expect(row.status).toBe("Critical");
+  // Nothing before the first invoice on record is "to be raised", and months still ahead stay blank.
+  const later = R.buildClientRow(client, invoices.slice(2), Y, `${Y}-06`);
+  expect(later.cells.slice(0, 3).map((c) => c.kind)).toEqual(["none", "none", "none"]);
+  expect(later.cells[6].kind).toBe("none");
+  // A churned client is never "to be raised".
+  expect(R.buildClientRow({ ...client, status: "Churned" }, invoices, Y, `${Y}-12`).toRaise).toBe(0);
+  // TAT needs a fully collected invoice with a settlement date.
+  expect(R.tatDays(invoices[1])).toBeNull();
+  expect(R.tatDays(invoices[0])).toBe(10);
+
+  const sum = R.summarizeRows([row]);
+  expect(sum.pct).toBe(88);
+  expect(sum.avgTat).toBe(20);
+  expect(sum.avgCredit).toBe(15);
+  // Status badge thresholds (owner, Dec 28 2026).
+  expect(R.performanceOf(92, 10, 15)).toBe("Excellent");
+  expect(R.performanceOf(92, 20, 15)).toBe("At risk");
+  expect(R.performanceOf(85, 10, 15)).toBe("On track");
+  expect(R.performanceOf(70, 10, 15)).toBe("At risk");
+  // Aging buckets by days past due.
+  expect([0, 1, 15, 16, 29, 30, 60, 61, 90, 91].map(R.bucketOf)).toEqual(["notDue", "d1", "d1", "d16", "d16", "d30", "d30", "d61", "d61", "d90"]);
+  const aging = R.agingEntries([client], invoices);
+  expect(aging).toHaveLength(1);
+  expect(aging[0].balanceINR).toBe(600);
+  expect(aging[0].bucket).toBe("d90");
+});
+
+test("Collections: Lab-wise View, CSM-wise Summary, Aging Analysis and Follow-ups tabs (demo invoices)", async ({ page }) => {
+  await nav(page, "Collections");
+  const tabs = page.locator(".tabbar").filter({ hasText: "Aging Analysis" }).locator(".tabbtn");
+  await expect(tabs).toHaveText(["Lab-wise View", "CSM-wise Summary", "Aging Analysis", "Follow-ups"]);
+  // Lab-wise: one row per client, a cell per month, amounts in USD with INR in brackets.
+  const row = page.locator(".cr-table tbody tr", { hasText: "Medcis Group" });
+  await expect(row.locator(".cr-mcell")).toHaveCount(12);
+  await expect(row.locator(".cr-mcell").nth(0)).toContainText("(₹1,20,000)");
+  await expect(row.locator(".cr-mcell").nth(1)).toContainText("Covered");  // Quarterly: Feb, Mar covered by the Jan invoice
+  await expect(row.locator(".cr-mcell").nth(2)).toContainText("by Jan invoice");
+  await expect(page.locator(".cr-table tbody tr", { hasText: "Span Diagnostics" }).locator(".cr-mcell").nth(4)).toContainText("To be raised");
+  // A month's invoice opens its details.
+  await row.locator(".cr-mcell").nth(0).locator("button").click();
+  const modal = page.locator(".modal-box.show");
+  await expect(modal).toContainText("Medcis Group — Jan");
+  await expect(modal.getByRole("button", { name: "Record payment" })).toBeVisible();
+  await modal.getByRole("button", { name: "Close" }).click();
+  // Filters narrow the list.
+  await page.getByLabel("Status").selectOption("To be raised");
+  await expect(page.locator(".cr-table tbody tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "✕ Clear filters" }).last().click();
+  // CSM-wise: a row per CSM with the status badge, and a Total.
+  await tabs.filter({ hasText: "CSM-wise Summary" }).click();
+  await expect(page.locator(".cr-csm-table tbody tr")).toHaveCount(4);
+  await expect(page.locator(".cr-csm-table tbody tr", { hasText: "Suraj Todkar" })).toContainText("At risk");
+  await expect(page.locator(".cr-csm-table tfoot")).toContainText("Total");
+  // Aging: buckets, by CSM, and the unpaid invoices under it.
+  await tabs.filter({ hasText: "Aging Analysis" }).click();
+  await expect(page.locator(".cr-aging-tiles .stile")).toHaveCount(6);
+  await page.locator(".cr-aging-tiles .stile", { hasText: "90+ days" }).click();
+  await expect(page.getByText(/Unpaid invoices · 90\+ days/)).toBeVisible();
+  // Follow-ups is the list Collections used to be.
+  await tabs.filter({ hasText: "Follow-ups" }).click();
+  await expect(page.locator("th", { hasText: "Last Reminder" })).toBeVisible();
+});
+
+test("Collections: Region / Country / State / City filters narrow every tab", async ({ page }) => {
+  await nav(page, "Collections");
+  await expect(page.locator(".cr-table tbody tr")).toHaveCount(6);
+  await page.getByLabel("Region").selectOption("ROW");
+  await expect(page.locator(".cr-table tbody tr")).toHaveCount(1);
+  await expect(page.locator(".cr-table tbody tr").first()).toContainText("Nairobi Precision Labs");
+  await expect(page.getByText("1 of 6 clients")).toBeVisible();
+  await page.locator(".tabbar .tabbtn", { hasText: "Aging Analysis" }).click();
+  await expect(page.locator(".cr-section-head + .table-card tbody tr")).toHaveCount(2); // Nairobi's two unpaid months
+  await page.getByLabel("Region").selectOption("");
+  await page.locator(".tabbar .tabbtn", { hasText: "Lab-wise View" }).click();
+  await expect(page.locator(".cr-table tbody tr")).toHaveCount(6);
+});

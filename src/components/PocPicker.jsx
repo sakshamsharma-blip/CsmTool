@@ -5,7 +5,7 @@ import DesignationSelect from "./DesignationSelect";
 const field = { border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px", fontSize: 13, fontFamily: "inherit", background: "var(--surface)", color: "var(--text)", width: "100%" };
 
 // "Given by": pick one of the lab's Points of Contact, or add a new POC on the spot (saved to the lab).
-export default function PocPicker({ labId, name, designation, pocsFor, onAddPoc, onPick, showToast }) {
+export default function PocPicker({ labId, name, designation, pocsFor, onAddPoc, onPick, showToast, canSetTarget = false }) {
   const [adding, setAdding] = useState(null); // { name, designation, minProactive }
   const [busy, setBusy] = useState(false);
   const pocs = labId ? pocsFor(labId) : [];
@@ -36,8 +36,8 @@ export default function PocPicker({ labId, name, designation, pocsFor, onAddPoc,
         <div className="table-card" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
           <input style={field} placeholder="Name *" value={adding.name} onChange={(e) => setAdding((a) => ({ ...a, name: e.target.value }))} autoFocus />
           <DesignationSelect style={field} value={adding.designation} onChange={(v) => setAdding((a) => ({ ...a, designation: v }))} />
-          <input style={field} type="number" min="0" max="31" placeholder="Minimum proactive check-ins per month (optional)" value={adding.minProactive}
-            onChange={(e) => setAdding((a) => ({ ...a, minProactive: e.target.value }))} />
+          {canSetTarget && <input style={field} type="number" min="0" max="31" placeholder="Minimum proactive check-ins per month (optional)" value={adding.minProactive}
+            onChange={(e) => setAdding((a) => ({ ...a, minProactive: e.target.value }))} />}
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: "6px 12px" }} disabled={busy} onClick={save}>{busy ? "Saving…" : "Save POC"}</button>
             <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: "6px 12px" }} disabled={busy} onClick={() => setAdding(null)}>Cancel</button>

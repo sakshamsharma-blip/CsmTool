@@ -31,6 +31,14 @@ const sharePct = (p) => (p == null ? "N/A" : `${(p * 100).toFixed(1)}%`);
 // Totals still add up in INR. `which` = the stats field pair to compare.
 const billedInUsd = (lab) => lab?.region === "ROW";
 const nativeChange = (lab, cur, base) => (billedInUsd(lab) ? compareValues(cur.endUsd, base.endUsd) : compareValues(cur.end, base.end));
+// The same, on the period AVERAGES (decision Dec 28 2026): Quarterly / Half Year / Yearly cells show both the end and the
+// average change, the cards go by the average, and the rolling 3 / 6 / 12-month buttons compare averages only.
+const nativeAvgChange = (lab, cur, base) => (billedInUsd(lab) ? compareValues(cur.avgUsd, base.avgUsd) : compareValues(cur.avg, base.avg));
+// Rolling-average comparisons on the Monthly view (Dec 28 2026): the last N months (ending at the latest started month) vs
+// the N months before. 12-mo = this 12 months vs the 12 before.
+const ROLLING = { r3: 3, r6: 6, r12: 12 };
+const windowEnding = (endMonth, n) => Array.from({ length: n }, (_, i) => shiftMonth(endMonth, i - n + 1));
+const rangeLabel = (ms) => `${monthLabel(ms[0], true)}–${monthLabel(ms[ms.length - 1], true)}`;
 const BASIS_NAME = { Monthly: "MoM", Quarterly: "QoQ", "Half-Yearly": "HoH", Yearly: "YoY" };
 const ARROW = { up: "▲", down: "▼", same: "▬", missing: "·" };
 
@@ -44,7 +52,7 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
   const [mode, setMode] = useSessionState("reports.mrrYearMode", "calendar");
   const [year, setYear] = useSessionState("reports.mrrYear", defaultYear("calendar"));
   const [gran, setGran] = useSessionState("reports.mrrGran", "Monthly");
-  const [basis, setBasis] = useSessionState("reports.mrrBasis", "prev"); // prev | ly
+  const [basis, setBasis] = useSessionState("reports.mrrBasis", "prev"); // prev | ly | r3 | r6 | r12 (rolling averages, Monthly only)
   const [search, setSearch] = useSessionState("reports.mrrSearch", "");
   const [fRegion, setFRegion] = useSessionState("reports.mrrRegion", "");
   const [fCountry, setFCountry] = useSessionState("reports.mrrCountry", "");
@@ -60,7 +68,8 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
   const { bind, tooltip } = useChartTooltip();
 
   const months = useMemo(() => yearMonths(year, mode), [year, mode]);
-  const fromMonth = shiftMonth(months[0], -12), toMonth = months[11];
+  // 24 months back: the 12-month rolling average compares the last 12 months with the 12 before them.
+  const fromMonth = shiftMonth(months[0], -24), toMonth = months[11];
   const loadKey = `${fromMonth}|${toMonth}|${reloadKey}`;
   useEffect(() => {
     let live = true;
@@ -99,12 +108,18 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
   const periods = useMemo(() => periodsOf(year, mode, gran), [year, mode, gran]);
   const ref = referencePeriod(periods, today);
   const yearly = gran === "Yearly";
+  const rollN = gran === "Monthly" ? ROLLING[basis] || 0 : 0;
   const useLy = yearly || basis === "ly";
   const base = useLy ? lastYearOf(ref) : previousOf(ref);
-  const basisName = useLy ? "YoY" : BASIS_NAME[gran];
-  const refName = gran === "Monthly" ? monthLabel(ref.months[0], true) : `${ref.label} ${yearLabel(year, mode)}`;
-  const baseName = useLy ? (gran === "Monthly" ? monthLabel(base.months[0], true) : `${ref.label} ${yearLabel(year - 1, mode)}`)
+  // Which figure the change is measured on: the period average (period views, rolling buttons) or the period end (MoM / YoY).
+  const avgBased = rollN > 0 || gran !== "Monthly";
+  const refMonths = rollN ? windowEnding(ref.months[0], rollN) : ref.months;
+  const baseMonths = rollN ? windowEnding(shiftMonth(ref.months[0], -rollN), rollN) : base.months;
+  const basisName = rollN ? `${rollN}-mo avg` : useLy ? "YoY" : BASIS_NAME[gran];
+  const refName = rollN ? rangeLabel(refMonths) : gran === "Monthly" ? monthLabel(ref.months[0], true) : `${ref.label} ${yearLabel(year, mode)}`;
+  const baseName = rollN ? rangeLabel(baseMonths) : useLy ? (gran === "Monthly" ? monthLabel(base.months[0], true) : `${ref.label} ${yearLabel(year - 1, mode)}`)
     : gran === "Monthly" ? monthLabel(base.months[0], true) : `previous ${gran === "Quarterly" ? "quarter" : "half"} (${monthLabel(base.months[0], true)}–${monthLabel(base.months[base.months.length - 1], true)})`;
+  const measureText = rollN ? `average MRR of the months with a figure (last ${rollN} vs the ${rollN} before)` : avgBased ? "average MRR (period-end change on hover)" : "period-end MRR";
 
   const rec = (labId, m) => records?.get(`${labId}|${m}`) || null;
   // `asOf` = the last month counted; a period not started yet is read to its end (figures entered in advance).
@@ -114,11 +129,22 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
     return { ...inr, endUsd: usd.end, avgUsd: usd.avg };
   };
 
+  // A client's total for the year shown (Dec 28 2026): every month of it with a figure, months entered in advance included.
+  const yearTotal = (labId) => {
+    let inr = 0, usd = 0, n = 0;
+    months.forEach((m) => { const x = rec(labId, m); if (x) { inr += x.inr; usd += x.usd; n += 1; } });
+    return n ? { inr, usd, n } : null;
+  };
   const allRows = !records ? [] : scoped.map((lab) => {
-      const cur = statsOf(lab.id, ref.months), prev = statsOf(lab.id, base.months);
-      const change = nativeChange(lab, cur, prev); // in the client's billing currency
+      const cur = statsOf(lab.id, refMonths), prev = statsOf(lab.id, baseMonths);
+      // In the client's billing currency. `change` drives the cards, the Change filter and the sort; `changeEnd` is the
+      // period-end change, shown beside the average one in the period views.
+      const changeEnd = nativeChange(lab, cur, prev), changeAvg = nativeAvgChange(lab, cur, prev);
+      const change = avgBased ? changeAvg : changeEnd;
+      const k = avgBased ? "avgUsd" : "endUsd";
       // `churned` = out of the CS book (Churned or Transferred): listed and in the money, not in the lab counts.
-      return { lab, churned: isOutOfBook(lab), cur, prev, change, usdDiff: cur.endUsd != null && prev.endUsd != null ? cur.endUsd - prev.endUsd : null,
+      return { lab, churned: isOutOfBook(lab), cur, prev, change, changeEnd, changeAvg, total: yearTotal(lab.id),
+        usdDiff: cur[k] != null && prev[k] != null ? cur[k] - prev[k] : null,
         canEdit: viewer.isHead || lab.csm === viewer.myName };
   });
 
@@ -138,6 +164,7 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
       case "name": return a.lab.name.localeCompare(b.lab.name) * dir;
       case "csm": return (a.lab.csm || "").localeCompare(b.lab.csm || "") * dir;
       case "change": return nullLast(a.change.pct ?? (a.change.state === "missing" ? null : 0), b.change.pct ?? (b.change.state === "missing" ? null : 0)); // % — the diffs are in different currencies
+      case "total": return nullLast(a.total?.inr ?? null, b.total?.inr ?? null);
       default: return nullLast(a.cur.end, b.cur.end);
     }
   });
@@ -146,9 +173,9 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
   // ---- cards: counts leave churned clients out; Net MRR Change covers every client in view ----
   const counted = rows.filter((r) => !r.churned);
   // Counts go by each client's own currency; Net MRR Change (below) is money, so it adds up in INR.
-  const native = (r, st) => (billedInUsd(r.lab) ? st.endUsd : st.end);
+  const native = (r, st) => (avgBased ? (billedInUsd(r.lab) ? st.avgUsd : st.avg) : (billedInUsd(r.lab) ? st.endUsd : st.end));
   const s = summarizeChanges(counted.map((r) => ({ cur: native(r, r.cur), base: native(r, r.prev) })));
-  const net = summarizeChanges(rows.map((r) => ({ cur: r.cur.end, base: r.prev.end })));
+  const net = summarizeChanges(rows.map((r) => (avgBased ? { cur: r.cur.avg, base: r.prev.avg } : { cur: r.cur.end, base: r.prev.end })));
   const netUsd = rows.reduce((t, r) => t + (r.usdDiff ?? 0), 0);
   const churnedInView = rows.length - counted.length;
 
@@ -175,7 +202,7 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
   async function exportExcel() {
     setExporting(true);
     try {
-      await exportWorkbook({ rows: sorted, rec, months, year, mode, gran, refName, baseName, basisName, s, net, netUsd,
+      await exportWorkbook({ rows: sorted, rec, months, year, mode, gran, refName, baseName, basisName, measureText, avgBased, s, net, netUsd,
         churnedInView, scopeLabel, nameById, today, filters: { search, fRegion, fCountry, fState, fCity, fChange } });
     } catch (e) {
       showToast?.(`Export failed — ${e.message}`);
@@ -226,11 +253,15 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
       ) : (
         <>
           <div className="lwm-compare">
-            <span>Comparing <b>{refName}</b> with <b>{baseName}</b> · period-end MRR</span>
+            <span>Comparing <b>{refName}</b> with <b>{baseName}</b> · {measureText}</span>
             {!yearly && (
               <span className="lwm-seg" role="group" aria-label="Compare with">
-                <button className={basis === "prev" ? "on" : ""} onClick={() => setBasis("prev")}>{BASIS_NAME[gran]} · previous {gran === "Monthly" ? "month" : gran === "Quarterly" ? "quarter" : "half"}</button>
+                <button className={basis === "prev" || (gran !== "Monthly" && ROLLING[basis]) ? "on" : ""} onClick={() => setBasis("prev")}>{BASIS_NAME[gran]} · previous {gran === "Monthly" ? "month" : gran === "Quarterly" ? "quarter" : "half"}</button>
                 <button className={basis === "ly" ? "on" : ""} onClick={() => setBasis("ly")}>YoY · same {gran === "Monthly" ? "month" : "period"} last year</button>
+                {gran === "Monthly" && Object.entries(ROLLING).map(([key, n]) => (
+                  <button key={key} className={basis === key ? "on" : ""} onClick={() => setBasis(key)}
+                    title={`Average MRR of the last ${n} months vs the ${n} months before`}>{n}-mo avg · {n === 3 ? "quarter" : n === 6 ? "6 months" : "12 months"}</button>
+                ))}
               </span>
             )}
           </div>
@@ -273,11 +304,12 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
                     {periods.map((p) => <th key={p.key} className={`num${p.key === ref.key ? " lwm-ref" : ""}`}>{gran === "Monthly" ? monthLabel(p.months[0], mode === "financial" && p.months[0].slice(5, 7) <= "03") : p.label}</th>)}
                     <th className="sortable num" onClick={() => setSortKey("current")} title={`Period-end MRR of ${refName}`}>{refName}{sortMark("current")}</th>
                     <th className="sortable" onClick={() => setSortKey("change")} title={`Change vs ${baseName}`}>Trend ({basisName}){sortMark("change")}</th>
+                    <th className="sortable num" onClick={() => setSortKey("total")} title={`Sum of every month of ${yearLabel(year, mode)} with a figure`}>Total {yearLabel(year, mode)}{sortMark("total")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {sorted.length === 0 && (
-                    <tr><td colSpan={periods.length + 5} className="lwm-empty">{scoped.length ? "No labs match these filters." : "No labs in this view."}</td></tr>
+                    <tr><td colSpan={periods.length + 6} className="lwm-empty">{scoped.length ? "No labs match these filters." : "No labs in this view."}</td></tr>
                   )}
                   {sorted.map((r) => (
                     <tr key={r.lab.id}>
@@ -285,14 +317,18 @@ export default function LabWiseMrr({ labs, scopeCsm, scopeLabel, viewer, idByNam
                       <td className="fz lwm-c2"><span className="lab-name clickable" onClick={() => onOpenLab?.(r.lab.id)} title={r.lab.name}>{r.lab.name}</span>{r.churned && <span className={`status-pill status-${r.lab.status} lwm-pill`}>{r.lab.status}</span>}</td>
                       <td className="fz lwm-c3">{r.lab.csm || "—"}</td>
                       {periods.map((p) => gran === "Monthly"
-                        ? <MonthCell key={p.key} r={rec(r.lab.id, p.months[0])} future={p.months[0] > today} isRef={p.key === ref.key}
+                        ? <MonthCell key={p.key} r={rec(r.lab.id, p.months[0])} before={rec(r.lab.id, shiftMonth(p.months[0], -1))} usd={billedInUsd(r.lab)} future={p.months[0] > today} isRef={p.key === ref.key}
                             moved={!!movedMonth(r.lab.id) && p.months[0] > movedMonth(r.lab.id)} canEdit={r.canEdit && !(movedMonth(r.lab.id) && p.months[0] > movedMonth(r.lab.id))}
                             onEdit={() => setEditing({ lab: r.lab, month: p.months[0] })} />
                         : p.months[0] > today
                           ? <PeriodCell key={p.key} lab={r.lab} st={statsOf(r.lab.id, p.months, p.months[p.months.length - 1])} prev={statsOf(r.lab.id, previousOf(p).months, p.months[0])} future isRef={p.key === ref.key} />
                           : <PeriodCell key={p.key} lab={r.lab} st={statsOf(r.lab.id, p.months)} prev={statsOf(r.lab.id, previousOf(p).months)} isRef={p.key === ref.key} />)}
-                      <td className="num lwm-cell"><div>{r.cur.end == null ? <span className="lwm-missing">No data</span> : fmtUSD(r.cur.endUsd)}</div>{r.cur.end != null && <div className="lwm-inr">{fmtINR(r.cur.end)}</div>}</td>
-                      <td><Trend change={r.change} usd={billedInUsd(r.lab)} /></td>
+                      <td className="num lwm-cell"><div>{r.cur.end == null ? <span className="lwm-missing">No data</span> : fmtUSD(r.cur.endUsd)}</div>{r.cur.end != null && <div className="lwm-inr">{fmtINR(r.cur.end)}</div>}
+                        {avgBased && r.cur.avg != null && <div className="lwm-avg" title={`Average of the ${r.cur.monthsWithData} month${r.cur.monthsWithData === 1 ? "" : "s"} with a figure`}>avg {fmtCompactUSD(r.cur.avgUsd)}</div>}</td>
+                      <td>{avgBased && !rollN
+                        ? <><div><Trend change={r.changeAvg} usd={billedInUsd(r.lab)} prefix="avg " /></div><div className="lwm-mini" style={{ fontWeight: 400 }}><Trend change={r.changeEnd} usd={billedInUsd(r.lab)} prefix="end " /></div></>
+                        : <Trend change={r.change} usd={billedInUsd(r.lab)} />}</td>
+                      <td className="num lwm-cell" title={r.total ? `${r.total.n} month${r.total.n === 1 ? "" : "s"} with a figure` : "No figures this year"}>{r.total ? <><div>{fmtUSD(r.total.usd)}</div><div className="lwm-inr">{fmtINR(r.total.inr)}</div></> : <span className="lwm-missing">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -326,13 +362,18 @@ function MrrCard({ label, value, sub, tone }) {
   );
 }
 
-function MonthCell({ r, future, moved, canEdit, isRef, onEdit }) {
+// `before` = the month before's record: a small ▲ green / ▼ red shows the change from it, in the client's billing currency
+// (Dec 28 2026). Same figure, or nothing the month before = no arrow.
+function MonthCell({ r, before, usd, future, moved, canEdit, isRef, onEdit }) {
+  const ch = r && before ? compareValues(usd ? r.usd : r.inr, usd ? before.usd : before.inr) : null;
+  const arrow = ch && (ch.state === "up" || ch.state === "down")
+    ? <span className={`lwm-arrow lwm-${ch.state}`} title={`vs the month before: ${signed(ch.diff, usd ? fmtUSD : fmtINR)}${ch.pct == null ? "" : ` (${pctText(ch.pct)})`}`}>{ARROW[ch.state]}</span> : null;
   const title = moved ? "Transferred to Support before this month — no longer in the CS book" : r ? `${pair(r.inr, r.usd)} · typed in ${r.inputCurrency} · $1 = ₹${r.fxRate} (${r.fxSource})${r.status === "seeded" ? " · filled from MRR history" : ""}` : future ? "Month not reached yet — a payment received in advance can be entered" : "No figure for this month";
   return (
     <td className={`num lwm-cell${isRef ? " lwm-ref" : ""}${future ? " lwm-future" : ""}`} title={title}>
       <div className="lwm-cellbox">
         <div>
-          {r ? <><div>{fmtUSD(r.usd)}</div><div className="lwm-inr">{fmtINR(r.inr)}</div></> : <span className="lwm-missing">{moved ? "Transferred" : "—"}</span>}
+          {r ? <><div>{arrow}{fmtUSD(r.usd)}</div><div className="lwm-inr">{fmtINR(r.inr)}</div></> : <span className="lwm-missing">{moved ? "Transferred" : "—"}</span>}
         </div>
         {canEdit && <button type="button" className="lwm-pencil" onClick={onEdit} aria-label="Edit MRR">✎</button>}
       </div>
@@ -343,7 +384,7 @@ function MonthCell({ r, future, moved, canEdit, isRef, onEdit }) {
 function PeriodCell({ lab, st, prev, future, isRef }) {
   // A period not started yet shows only what was entered in advance (no "No data" for it).
   if (st.monthsElapsed === 0 || (future && st.monthsWithData === 0)) return <td className={`num lwm-cell lwm-future${isRef ? " lwm-ref" : ""}`}><span className="lwm-missing">—</span></td>;
-  const ch = nativeChange(lab, st, prev);
+  const ch = nativeChange(lab, st, prev), chAvg = nativeAvgChange(lab, st, prev);
   const partial = st.monthsWithData < st.monthsInPeriod;
   return (
     <td className={`num lwm-cell${isRef ? " lwm-ref" : ""}`}>
@@ -354,16 +395,22 @@ function PeriodCell({ lab, st, prev, future, isRef }) {
           avg {fmtCompactUSD(st.avgUsd)}{partial ? ` · ${st.monthsWithData}/${st.monthsInPeriod} mo` : ""}
         </div>
       )}
-      {ch.state !== "missing" && <div className={`lwm-mini lwm-${ch.state}`} title="vs the period before">{ARROW[ch.state]} {pctText(ch.pct)}</div>}
+      {(ch.state !== "missing" || chAvg.state !== "missing") && (
+        <div className="lwm-mini lwm-both" title="vs the period before — end = last month vs last month, avg = average vs average">
+          <span className={`lwm-${ch.state}`}>end {ch.state === "missing" ? "N/A" : `${ARROW[ch.state]} ${pctText(ch.pct)}`}</span>
+          <span className="lwm-dot"> · </span>
+          <span className={`lwm-${chAvg.state}`}>avg {chAvg.state === "missing" ? "N/A" : `${ARROW[chAvg.state]} ${pctText(chAvg.pct)}`}</span>
+        </div>
+      )}
     </td>
   );
 }
 
-function Trend({ change, usd }) {
-  if (change.state === "missing") return <span className="lwm-missing">No data</span>;
+function Trend({ change, usd, prefix = "" }) {
+  if (change.state === "missing") return <span className="lwm-missing">{prefix}No data</span>;
   return (
     <span className={`lwm-trend lwm-${change.state}`} title={`${signed(change.diff, usd ? fmtUSD : fmtINR)} — measured in ${usd ? "USD (billed in USD)" : "INR"}`}>
-      {ARROW[change.state]} {change.state === "same" ? "No change" : pctText(change.pct)}
+      {prefix}{ARROW[change.state]} {change.state === "same" ? "No change" : pctText(change.pct)}
     </span>
   );
 }
@@ -530,7 +577,7 @@ function MrrEditModal({ lab, month, advance, record: initial, viewer, nameById, 
 }
 
 // ---- Excel export (exceljs is loaded only when someone exports) ----
-async function exportWorkbook({ rows, rec, months, year, mode, gran, refName, baseName, basisName, s, net, netUsd, churnedInView, scopeLabel, nameById, today, filters }) {
+async function exportWorkbook({ rows, rec, months, year, mode, gran, refName, baseName, basisName, measureText, avgBased, s, net, netUsd, churnedInView, scopeLabel, nameById, today, filters }) {
   const { default: ExcelJS } = await import("exceljs");
   const wb = new ExcelJS.Workbook();
   wb.created = new Date();
@@ -544,7 +591,7 @@ async function exportWorkbook({ rows, rec, months, year, mode, gran, refName, ba
     .filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("; ") || "None";
   [
     ["Lab-wise MRR report"], ["Year", yearLabel(year, mode)], ["Year type", YEAR_MODES.find((m) => m.key === mode)?.label], ["View", scopeLabel],
-    ["Filters", f], ["Comparison", `${gran} · ${basisName}: ${refName} vs ${baseName} (period-end MRR)`], ["Generated", new Date().toLocaleString()], [],
+    ["Filters", f], ["Comparison", `${gran} · ${basisName}: ${refName} vs ${baseName} (${measureText})`], ["Generated", new Date().toLocaleString()], [],
     ["Card", "Value", "Detail"],
     ["Total Labs", s.total, `${s.comparable} with both figures, ${s.missing} without${churnedInView ? `, ${churnedInView} churned / transferred not counted` : ""}`],
     ["Labs with Increased MRR", s.up, `${sharePct(s.upPct)} of ${s.comparable}`],
@@ -558,26 +605,29 @@ async function exportWorkbook({ rows, rec, months, year, mode, gran, refName, ba
   sum.getRow(1).font = { bold: true, size: 14 }; sum.getRow(9).font = { bold: true }; sum.getColumn(1).width = 28; sum.getColumn(2).width = 22; sum.getColumn(3).width = 60;
 
   const mws = wb.addWorksheet("Monthly MRR");
-  mws.addRow([...LAB_HEAD, ...months.flatMap((m) => [`${monthLabel(m, true)} INR`, `${monthLabel(m, true)} USD`]), `Trend ${basisName} %`]);
+  mws.addRow([...LAB_HEAD, ...months.flatMap((m) => [`${monthLabel(m, true)} INR`, `${monthLabel(m, true)} USD`]), `Trend ${basisName} %${avgBased ? " (average)" : ""}`, `Total ${yearLabel(year, mode)} INR`, `Total ${yearLabel(year, mode)} USD`]);
   rows.forEach((r) => {
     mws.addRow([...labCols(r), ...months.flatMap((m) => { const x = rec(r.lab.id, m); return x ? [x.inr, x.usd] : [null, null]; }),
-      r.change.state === "missing" ? "No data" : r.change.pct == null ? "N/A" : Math.round(r.change.pct * 1000) / 10]);
+      r.change.state === "missing" ? "No data" : r.change.pct == null ? "N/A" : Math.round(r.change.pct * 1000) / 10,
+      r.total ? Math.round(r.total.inr * 100) / 100 : null, r.total ? Math.round(r.total.usd * 100) / 100 : null]);
   });
   head(mws);
   for (let c = 6; c < 6 + months.length * 2; c += 1) mws.getColumn(c).numFmt = money;
+  mws.getColumn(7 + months.length * 2).numFmt = money; mws.getColumn(8 + months.length * 2).numFmt = money;
 
   const periodSheet = (name, g) => {
     const ps = periodsOf(year, mode, g);
     const ws = wb.addWorksheet(name);
-    ws.addRow([...LAB_HEAD, ...ps.flatMap((p) => [`${p.label} end INR`, `${p.label} end USD`, `${p.label} avg INR`, `${p.label} months with data`, `${p.label} vs previous %`, `${p.label} vs last year %`])]);
+    ws.addRow([...LAB_HEAD, ...ps.flatMap((p) => [`${p.label} end INR`, `${p.label} end USD`, `${p.label} avg INR`, `${p.label} months with data`, `${p.label} vs previous % (end)`, `${p.label} vs previous % (avg)`, `${p.label} vs last year % (end)`, `${p.label} vs last year % (avg)`])]);
     rows.forEach((r) => {
       const cells = ps.flatMap((p) => {
-        if (p.months[0] > today) return [null, null, null, null, null, null];
+        if (p.months[0] > today) return [null, null, null, null, null, null, null, null];
         const st = (ms) => ({ inr: periodStats((m) => rec(r.lab.id, m)?.inr ?? null, ms, today), usd: periodStats((m) => rec(r.lab.id, m)?.usd ?? null, ms, today) });
         const c = st(p.months), pv = st(previousOf(p).months), ly = st(lastYearOf(p).months);
         const pc = (a, b) => { const ch = compareValues(a, b); return ch.state === "missing" ? "No data" : ch.pct == null ? "N/A" : Math.round(ch.pct * 1000) / 10; };
         const k = billedInUsd(r.lab) ? "usd" : "inr"; // % in the client's billing currency
-        return [c.inr.end, c.usd.end, c.inr.avg == null ? null : Math.round(c.inr.avg * 100) / 100, `${c.inr.monthsWithData}/${c.inr.monthsInPeriod}`, pc(c[k].end, pv[k].end), pc(c[k].end, ly[k].end)];
+        return [c.inr.end, c.usd.end, c.inr.avg == null ? null : Math.round(c.inr.avg * 100) / 100, `${c.inr.monthsWithData}/${c.inr.monthsInPeriod}`,
+          pc(c[k].end, pv[k].end), pc(c[k].avg, pv[k].avg), pc(c[k].end, ly[k].end), pc(c[k].avg, ly[k].avg)];
       });
       ws.addRow([...labCols(r), ...cells]);
     });

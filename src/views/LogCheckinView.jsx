@@ -175,7 +175,7 @@ export default function LogCheckinView({ lab, modules, plans, viewer, idByName, 
       const csmId = idByName?.[currentCSM];
       // Someone new was typed in and "save as a point of contact" is ticked → add them to the lab's POCs.
       if (personName.trim() && !knownContact && saveAsPoc) {
-        await addLabContact(lab.id, { name: personName, designation: personDesignation, minProactive: newPocMin }, csmId).catch((err) => console.error(err));
+        await addLabContact(lab.id, { name: personName, designation: personDesignation, minProactive: newPocMin }, csmId, { canSetTarget: !!viewer.isHead }).catch((err) => console.error(err));
       }
       const newVisitId = await addVisit({
         labId: lab.id,
@@ -351,7 +351,7 @@ export default function LogCheckinView({ lab, modules, plans, viewer, idByName, 
                 <input type="checkbox" checked={saveAsPoc} onChange={(e) => setSaveAsPoc(e.target.checked)} />
                 Save {personName.trim()} as a point of contact for {lab.name}
               </label>
-              {saveAsPoc && (
+              {saveAsPoc && viewer.isHead && (
                 <input type="number" min="0" max="31" style={{ ...fieldStyle, width: 250 }} value={newPocMin} onChange={(e) => setNewPocMin(e.target.value)}
                   placeholder="Min. proactive check-ins / month (optional)" />
               )}

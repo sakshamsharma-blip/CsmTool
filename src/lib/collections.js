@@ -1,6 +1,6 @@
 import { supabase } from "../supabaseClient";
 import { logActivity } from "./activity";
-import { dueDateFor, todayISO } from "./dates";
+import { dueDateFor } from "./dates";
 import { isInvoiceOpen, invoiceBalance, invoiceLastPayment } from "./invoices";
 
 // Collections tracker — manual, no Zoho Books dependency. Each item has one number that
@@ -172,39 +172,8 @@ export function daysSince(dateStr) {
   return Math.max(0, Math.floor((now - then) / (1000 * 60 * 60 * 24)));
 }
 
-// ---- Collection status (decision Dec 14 2026) ----
-// From the lab's OLDEST unpaid amount (invoice or item) and its due date — the last day to pay:
-// Paid up (nothing outstanding) · Upcoming (due date still ahead) · Due today · Overdue (1–29 days past) · Critical (30+).
-// Replaced the old days-late-only buckets (Current / Due Soon / Overdue / Critical), where an unpaid invoice due today read
-// "Current" like a paid-up lab and "Due Soon" meant 15–29 days LATE.
-export const COLLECTION_STATUSES = ["Paid up", "Upcoming", "Due today", "Overdue", "Critical"];
-export const CRITICAL_DAYS = 30;
-export const AGING_COLORS = {
-  "Paid up": "var(--ok)", Upcoming: "var(--accent)", "Due today": "var(--coll-today)", Overdue: "var(--coll-overdue)", Critical: "var(--bad)",
-};
-const dayNumber = (iso) => { const [y, m, d] = iso.split("-").map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
-// Whole days past the due date: 0 on the due date, negative while it's still ahead.
-export function daysPastDue(dueISO) {
-  return dayNumber(todayISO()) - dayNumber(dueISO);
-}
-export function collectionStatusFor(openCount, oldestDue) {
-  if (!openCount) return "Paid up";
-  if (!oldestDue) return "Upcoming";
-  const late = daysPastDue(oldestDue);
-  if (late < 0) return "Upcoming";
-  if (late === 0) return "Due today";
-  return late >= CRITICAL_DAYS ? "Critical" : "Overdue";
-}
-const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-// "Due in 5 days" / "Due today" / "12 days overdue" / "—".
-export function dueText(status, oldestDue) {
-  if (status === "Paid up" || !oldestDue) return status === "Upcoming" ? "Not due yet" : "—";
-  const late = daysPastDue(oldestDue);
-  if (late < 0) return `Due in ${plural(-late, "day")}`;
-  if (late === 0) return "Due today";
-  return `${plural(late, "day")} overdue`;
-}
-export const isLateStatus = (status) => status === "Overdue" || status === "Critical";
+export * from "./collectionStatus";
+import { daysPastDue, collectionStatusFor } from "./collectionStatus";
 
 // Per-lab rollup used by the Collections list, a lab's Collections tab and the Dashboard's Collections Aging chart:
 // open invoices + open items, what's outstanding (lab's own currency — callers convert to INR before summing across

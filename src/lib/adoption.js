@@ -189,7 +189,8 @@ export async function setParamInPlan(labId, resolved, inPlan, comment, csmId) {
 // In-plan status (To-Do … Adopted, see STATUS_ORDER) of an In-plan or purchased parameter. Enforces the one-way
 // rules (statusOptions) for every caller — Adoption tab and Tasks alike. `canStepBack` = CSM Lead / Admin.
 // `due` (optional) = due date for the item's task when it is (still) under way.
-export async function setParamStatus(labId, resolved, status, comment, csmId, { canStepBack = false, due } = {}) {
+// `noNewTask` (Apply to child labs): the child's stage moves, but it gets no new item task of its own.
+export async function setParamStatus(labId, resolved, status, comment, csmId, { canStepBack = false, due, noNewTask = false } = {}) {
   const { def } = resolved;
   const moduleKey = resolved.key.split("|")[0];
   const base = resolved.state || {};
@@ -209,7 +210,7 @@ export async function setParamStatus(labId, resolved, status, comment, csmId, { 
   }, { statusChangedAt: nowIso, liveStartedAt });
   const change = `Status: ${resolved.status} → ${status}`;
   await recordParamChange(labId, moduleKey, def.name, change, comment, csmId);
-  await syncItemTask({ labId, moduleKey, paramName: def.name, source: "Adoption", stage: status, active: STATUS_ACTIVE.includes(status), due, actorId: csmId })
+  await syncItemTask({ labId, moduleKey, paramName: def.name, source: "Adoption", stage: status, active: STATUS_ACTIVE.includes(status), due, actorId: csmId, createIfMissing: !noNewTask })
     .catch((err) => console.error(err));
   logActivity(labId, {
     kind: "Adoption Updated", title: `${def.name}: ${change}`, meta: comment.trim(), csmId,

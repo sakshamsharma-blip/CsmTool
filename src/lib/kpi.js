@@ -4,14 +4,19 @@ import { todayISO, toLocalISODate } from "./dates";
 import { isRecurring, isTaskOverdue } from "./tasks";
 import { pocMonthStatus } from "./labContacts";
 import { monthsIn } from "./periods";
+import { COVERAGE_SKIPPED_STATUSES as FEEDBACK_SKIPPED } from "../../supabase/functions/_shared/feedbackCoverage.js";
 
-// KPI Management (decision Nov 2 2026). Six KPIs, each a % for a period:
+// KPI Management (decision Nov 2 2026). Seven KPIs (Feedback added Dec 28 2026), each a % for a period:
 //   Adoption / Expansion — average Adoption / Expansion pipeline score of the clients at the period's end.
 //   POC Check-in — Proactive check-ins done ÷ owed, from each POC's monthly minimum (done capped per POC, per month).
 //   Retention — 1 − (MRR Churned + Contraction in the period) ÷ MRR at the period's start.
 //   Collection — of invoices due in the period so far (plus later ones in the period already fully collected): collected ÷ invoice total, in INR.
 //   Task Closure — one-off tasks: Done ÷ (Done + past due), by due date, or by closing date if no due date. Recurring and
 //   open tasks with no due date = left out.
+//   Feedback (Dec 28 2026, migration 0060) — monthly feedback ratings recorded ÷ owed: every live client owes one 1–5 rating a
+//   calendar month (the Feedback & NPS cadence), counted from the month the client was added; NPS isn't counted here.
+// Churned / Transferred labs (out of the CS book) are left out of every KPI except Retention (their churn is the loss it
+// measures) and Collection (their unpaid invoices are still owed) — decision Dec 28 2026.
 // Points = min(actual ÷ target, 100%) × weight. KPI score = points earned ÷ weights counted × 100; a KPI with nothing to
 // measure in the period (e.g. no invoices due) is left out rather than scored 0.
 export const KPI_DEFS = [
@@ -21,6 +26,8 @@ export const KPI_DEFS = [
   { key: "expansion", label: "Expansion", icon: "🔁", weight: 15, target: 70, info: "Average Expansion pipeline score of the clients at the end of the period." },
   { key: "collection", label: "Collection", icon: "💰", weight: 15, target: 95, info: "Invoices due in the period so far, plus any due later in the period that are already fully collected: amount collected ÷ invoice total, in INR." },
   { key: "tasks", label: "Task Closure", icon: "✅", weight: 10, target: 90, info: "One-off tasks: Done ÷ (Done + past due). A task with a due date belongs to the period it's due in: closed early counts straight away, open counts once its due date has passed. A task with no due date counts in the period it was closed, and not while it's open. Recurring tasks are left out." },
+  // Starts at weight 0 (no one's score moves) until a Lead gives it a weight in Targets & weights.
+  { key: "feedback", label: "Feedback", icon: "⭐", weight: 0, target: 90, info: "Monthly feedback recorded ÷ owed: every live client owes one feedback rating (1–5) each calendar month, from the month it was added. A response with a rating counts for its month; NPS isn't counted here. Churned, Transferred and Inactive clients are left out." },
 ];
 
 // ---- settings (migration 0044) ----
@@ -91,14 +98,17 @@ export function openingMrrINR(labs, data, period) {
 
 // `labs` = the labs measured. `tasks` = the tasks measured (by owner for a CSM, by lab for one client).
 // `scores` = { adoption, expansion } already averaged for this period by the caller. Each KPI: { value, note } (value null = nothing to measure).
-export function computeKpis({ labs, tasks, scores, period, data }) {
+// `liveLabs` = the same labs without the churned / transferred ones (POC Check-in); `clients` = the live clients' top labs
+// (Feedback). Both default to `labs` / none so older callers keep working.
+export function computeKpis({ labs, liveLabs = labs, clients = [], tasks, scores, period, data }) {
   const today = todayISO();
   const ids = new Set(labs.map((l) => l.id));
+  const liveIds = new Set(liveLabs.map((l) => l.id));
   const byId = Object.fromEntries(labs.map((l) => [l.id, l]));
 
   let owed = 0, done = 0;
   const months = monthsIn(period);
-  data.contacts.filter((c) => c.minProactive > 0 && ids.has(c.labId)).forEach((c) => {
+  data.contacts.filter((c) => c.minProactive > 0 && liveIds.has(c.labId)).forEach((c) => {
     months.forEach((ym) => {
       if (c.createdAt && c.createdAt.slice(0, 7) > ym) return;
       const st = pocMonthStatus(c, data.visitsByLab[c.labId], ym);
@@ -132,6 +142,19 @@ export function computeKpis({ labs, tasks, scores, period, data }) {
   });
   const closed = due.filter(isDone).length;
 
+  // Feedback: one rating owed per live client per month of the period (months not reached yet are left out by monthsIn).
+  // A child lab's response counts for its parent (the Feedback & NPS rule).
+  const parentOf = Object.fromEntries((data.allLabs || []).filter((l) => l.type === "Child" && l.parent).map((l) => [l.id, l.parent]));
+  const ratedMonths = new Set((data.feedback || []).filter((f) => f.rating != null && f.date).map((f) => `${parentOf[f.labId] || f.labId}|${f.date.slice(0, 7)}`));
+  let fbOwed = 0, fbDone = 0;
+  clients.filter((c) => !FEEDBACK_SKIPPED.includes(c.status)).forEach((c) => {
+    months.forEach((ym) => {
+      if (c.createdAt && c.createdAt.slice(0, 7) > ym) return;
+      fbOwed += 1;
+      if (ratedMonths.has(`${c.id}|${ym}`)) fbDone += 1;
+    });
+  });
+
   return {
     adoption: { value: scores.adoption, note: `${scores.clients} client${scores.clients === 1 ? "" : "s"}` },
     expansion: { value: scores.expansion, note: `${scores.clients} client${scores.clients === 1 ? "" : "s"}` },
@@ -139,6 +162,7 @@ export function computeKpis({ labs, tasks, scores, period, data }) {
     retention: { value: open > 0 ? Math.max(0, (1 - lost / open) * 100) : null, note: open > 0 ? `${lostRows.length} churn / contraction` : "No MRR at the start", lost },
     collection: { value: billed > 0 ? (collected / billed) * 100 : null, note: billed > 0 ? `${invoices.length} invoice${invoices.length === 1 ? "" : "s"} due` : "No invoices due", billed, collected, invoices, upcoming },
     tasks: { value: due.length ? (closed / due.length) * 100 : null, note: due.length ? `${closed} of ${due.length} tasks` : "No tasks to count" },
+    feedback: { value: fbOwed ? (fbDone / fbOwed) * 100 : null, note: fbOwed ? `${fbDone} of ${fbOwed} monthly feedback` : "No feedback owed" },
   };
 }
 

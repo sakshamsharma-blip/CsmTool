@@ -167,8 +167,8 @@ export default function FeedbackView({ labs: allLabs, modules = [], viewer, idBy
   // POCs of the chosen lab (and of its child labs), for the "Given by" pickers.
   const pocsFor = (labId) => contacts.filter((c) => c.labId === labId || parentOf(c.labId) === labId);
   async function addPoc(labId, { name, designation, minProactive }) {
-    if (!SUPABASE_CONFIGURED) { const c = { id: `demo-poc-${Date.now()}`, labId, name, designation, minProactive }; setContacts((cs) => sortContacts([...cs, c])); return c; }
-    const c = await addLabContact(labId, { name, designation, minProactive }, csmId);
+    if (!SUPABASE_CONFIGURED) { const c = { id: `demo-poc-${Date.now()}`, labId, name, designation, minProactive: isHead ? minProactive : null }; setContacts((cs) => sortContacts([...cs, c])); return c; }
+    const c = await addLabContact(labId, { name, designation, minProactive }, csmId, { canSetTarget: isHead });
     setContacts((cs) => sortContacts([...cs, c]));
     return c;
   }
@@ -614,11 +614,11 @@ export default function FeedbackView({ labs: allLabs, modules = [], viewer, idBy
 
 
       {editing && (
-        <ResponseModal value={editing} labOptions={labOptions} pocsFor={pocsFor} onAddPoc={addPoc} saving={saving}
+        <ResponseModal value={editing} labOptions={labOptions} pocsFor={pocsFor} onAddPoc={addPoc} canSetTarget={isHead} saving={saving}
           onClose={() => setEditing(null)} onSave={saveResponse} showToast={showToast} />
       )}
       {tEditing && (
-        <TestimonialForm value={tEditing} modules={modules} labOptions={labOptions} labCsm={labCsm} pocsFor={pocsFor} onAddPoc={addPoc} saving={saving}
+        <TestimonialForm value={tEditing} modules={modules} labOptions={labOptions} labCsm={labCsm} pocsFor={pocsFor} onAddPoc={addPoc} canSetTarget={isHead} saving={saving}
           onClose={() => setTEditing(null)} onSave={saveTestimonial} showToast={showToast} />
       )}
     </div>
@@ -681,7 +681,7 @@ function FeedbackDetail({ kind, row: r, labName, csm, onOpenLab, onClose, onEdit
 }
 
 // Record (or edit) one feedback response collected through a form, email or WhatsApp.
-function ResponseModal({ value, labOptions, pocsFor, onAddPoc, saving, onClose, onSave, showToast }) {
+function ResponseModal({ value, labOptions, pocsFor, onAddPoc, canSetTarget, saving, onClose, onSave, showToast }) {
   const [f, setF] = useState(value);
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
   const sources = f.source && !FEEDBACK_SOURCES.includes(f.source) ? [...FEEDBACK_SOURCES, f.source] : FEEDBACK_SOURCES;
@@ -706,7 +706,7 @@ function ResponseModal({ value, labOptions, pocsFor, onAddPoc, saving, onClose, 
       </div>
       <div className="tmpl-field" style={{ marginBottom: 10 }}>
         <label>Given by *</label>
-        <PocPicker labId={f.labId} name={f.respondentName} designation={f.respondentDesignation} pocsFor={pocsFor} onAddPoc={onAddPoc}
+        <PocPicker labId={f.labId} name={f.respondentName} designation={f.respondentDesignation} pocsFor={pocsFor} onAddPoc={onAddPoc} canSetTarget={canSetTarget}
           onPick={(c) => set({ respondentName: c.name, respondentDesignation: c.designation || "" })} showToast={showToast} />
       </div>
       <div className="tmpl-field" style={{ marginBottom: 10 }}>

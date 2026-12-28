@@ -15,6 +15,7 @@ import { computeSentimentHealth, HEALTH_BUCKET_COLORS } from "../lib/labHealth";
 import { filterLabsByLabType } from "../lib/labs";
 import { useScopedCsm } from "../lib/useScopedCsm";
 import ScopeToggle from "../components/ScopeToggle";
+import { useSessionState } from "../lib/useSessionState";
 import FxRate from "../components/FxRate";
 import BarChart from "../components/BarChart";
 import TasksPanel from "../components/TasksPanel";
@@ -33,6 +34,9 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
   const [visits, setVisits] = useState([]);
   const [contacts, setContacts] = useState([]); // points of contact, for the monthly proactive check-in compliance card
   const [churnLog, setChurnLog] = useState([]);
+  // Churn tiles' year (Dec 28 2026): the current year by default, an earlier year, or "all" = all time.
+  const thisYear = todayISO().slice(0, 4);
+  const [churnYear, setChurnYear] = useSessionState("dashboard.churnYear", thisYear);
   const [loading, setLoading] = useState(SUPABASE_CONFIGURED);
   const [error, setError] = useState(null);
 
@@ -154,8 +158,10 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
 
   // Churn & revenue impact (all time, from the churn log — Financial Reports → Churn Report). A record belongs to
   // the lab's CSM. Amounts are in each lab's own currency, so convert to INR before summing.
+  const churnYears = [...new Set([thisYear, ...churnLog.map((r) => (r.effectiveDate || "").slice(0, 4)).filter(Boolean)])].sort().reverse();
+  const inChurnYear = (r) => churnYear === "all" || (r.effectiveDate || "").startsWith(churnYear);
   function churnStats(csmName) {
-    const recs = churnLog.filter((r) => !csmName || labsById[r.labId]?.csm === csmName);
+    const recs = churnLog.filter((r) => inChurnYear(r) && (!csmName || labsById[r.labId]?.csm === csmName));
     const churned = recs.filter((r) => r.churnType === "Churned");
     const mrrChurned = churned.reduce((s, r) => s + toINR(r.mrrLost, labsById[r.labId]?.region), 0);
     const contraction = recs.filter((r) => r.churnType === "Contraction").reduce((s, r) => s + toINR(r.mrrLost, labsById[r.labId]?.region), 0);
@@ -199,14 +205,18 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
 
       <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text-dim)", margin: "6px 0 0", display: "flex", alignItems: "center" }}>
         Churn &amp; revenue impact
-        <InfoTip>All time, from the churn log (Financial Reports → Churn Report). Churn Count = labs churned. MRR / ARR Churned = MRR lost when those labs churned (ARR = × 12). MRR Contraction = MRR lost from labs that stayed (downgrades, features lost after purchase). MRR Churn % = MRR Churned ÷ current Total MRR of this view.</InfoTip>
+        <InfoTip>{churnYear === "all" ? "All time" : `Churn and contraction with an effective date in ${churnYear}`}, from the churn log (Financial Reports → Churn Report; confirmed entries only). Churn Count = labs churned. MRR / ARR Churned = MRR lost when those labs churned (ARR = × 12). MRR Contraction = MRR lost from labs that stayed (downgrades, features lost after purchase). MRR Churn % = MRR Churned ÷ current Total MRR of this view.</InfoTip>
+        <select className="dash-select" style={{ marginLeft: 10, fontSize: 11.5, padding: "3px 8px" }} value={churnYear} onChange={(e) => setChurnYear(e.target.value)} aria-label="Churn year">
+          {churnYears.map((y) => <option key={y} value={y}>{y}</option>)}
+          <option value="all">All time</option>
+        </select>
       </div>
       <div className="summary-grid" style={{ gridTemplateColumns: "repeat(5,1fr)", paddingTop: 6, marginBottom: 8 }}>
         <div className="stile"><div className="sval" style={{ color: churn.churnCount ? "var(--bad)" : undefined }}>{churn.churnCount}</div><div className="slabel">Churn Count</div></div>
         <div className="stile"><div className="sval" style={{ color: churn.mrrChurned ? "var(--bad)" : undefined }}>{fmtAmount(churn.mrrChurned)}</div><div className="slabel">MRR Churned</div></div>
         <div className="stile"><div className="sval" style={{ color: churn.mrrChurned ? "var(--bad)" : undefined }}>{fmtAmount(churn.mrrChurned * 12)}</div><div className="slabel">ARR Churned</div></div>
         <div className="stile"><div className="sval" style={{ color: churn.contraction ? "var(--warn)" : undefined }}>{fmtAmount(churn.contraction)}</div><div className="slabel">MRR Contraction</div></div>
-        <div className="stile"><div className="sval">{churnPct == null ? "—" : `${churnPct.toFixed(1)}%`}</div><div className="slabel">MRR Churn %</div></div>
+        <div className="stile"><div className="sval">{churnPct == null ? "—" : `${churnPct.toFixed(1)}%`}</div><div className="slabel">MRR Churn % <span style={{ fontWeight: 400 }}>(÷ current Total MRR)</span></div></div>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14, margin: "18px 0" }}>
@@ -275,7 +285,7 @@ export default function DashboardView({ labs: allLabs, modules, plans, viewer, i
         <div style={{ marginTop: 18 }}>
           <h3 style={{ fontSize: 14, margin: "18px 0 8px" }}>By CSM</h3>
           <div className="table-card"><div className="table-scroll"><table className="child-mini">
-            <thead><tr><th>CSM</th><th>Labs</th><th>Total MRR</th><th>Avg Overall</th><th>Avg Adoption Pipeline</th><th>Avg Expansion Pipeline</th><th>Open Tasks</th><th>Churned</th><th>MRR Churned</th><th>MRR Contraction</th><th>MRR Churn %</th></tr></thead>
+            <thead><tr><th>CSM</th><th>Labs</th><th>Total MRR</th><th>Avg Overall</th><th>Avg Adoption Pipeline</th><th>Avg Expansion Pipeline</th><th>Open Tasks</th><th>Churned{churnYear === "all" ? "" : ` ${churnYear}`}</th><th>MRR Churned{churnYear === "all" ? "" : ` ${churnYear}`}</th><th>MRR Contraction{churnYear === "all" ? "" : ` ${churnYear}`}</th><th>MRR Churn %{churnYear === "all" ? "" : ` ${churnYear}`}</th></tr></thead>
             <tbody>{byCsm.map((c) => (
               <tr key={c.name}>
                 <td className="lab-name clickable" onClick={() => setCsmFilter(c.name)}>{c.name}</td>

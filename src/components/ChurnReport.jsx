@@ -99,7 +99,7 @@ function LossBars({ items, stacked, bind }) {
                   <rect x={cx + 1} y={y(it.contraction)} width={bw} height={Math.max(0, H - B - y(it.contraction))} fill={C_CONTRACTION} rx="2" />
                 </>
               )}
-              {total > 0 && <text x={cx} y={y(stacked ? total : Math.max(it.churn, it.contraction)) - 6} textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--text)">{items.length <= 12 ? fullUSD(total) : fmtCompactUSDFromINR(total)}</text>}
+              {total > 0 && <text x={cx} y={y(stacked ? total : Math.max(it.churn, it.contraction)) - 6} textAnchor="middle" fontSize={items.length > 12 ? 9 : 10} fontWeight="700" fill="var(--text)">{fullUSD(total)}</text>}
               <text x={cx} y={H - 8} textAnchor="middle" fontSize="10.5" fill="var(--text-dim)">{it.label}</text>
             </g>
           );
@@ -493,32 +493,65 @@ export default function ChurnReport({ allLabs, labs, scopeCsm, scopeLabel, viewe
         });
         const allYears = [...new Set(counted.map((e) => Number(e.effectiveDate.slice(0, 4))))].sort();
         const names = [...new Set(scoped.map(csmOf))].sort();
+        // Historical Trends tables (Dec 28 2026): separate churned / contraction lab counts, a Change column on Year on year,
+        // and the same two tables split by the lab's region (Domestic / ROW).
+        const regionOf = (e) => (labsById[e.labId]?.region === "ROW" ? "ROW" : "Domestic");
+        const groups = (byRegion) => (byRegion ? ["Domestic", "ROW"].map((r) => ({ label: r, events: counted.filter((e) => regionOf(e) === r) })) : [{ label: "", events: counted }]);
+        const quarterTable = (byRegion) => (
+          <div className="table-scroll"><table className="child-mini">
+            <thead><tr>{byRegion && <th>Region</th>}<th>Quarter</th><th className="num">{compareYear}</th><th className="num">{year}</th><th>Change</th>
+              <th className="num">Churned labs {compareYear}</th><th className="num">Contraction labs {compareYear}</th><th className="num">Churned labs {year}</th><th className="num">Contraction labs {year}</th></tr></thead>
+            <tbody>{groups(byRegion).flatMap((g) => QUARTERS.map((q, qi) => {
+              const a = churnTotals(g.events.filter((e) => inWin(e, windowOf(compareYear, q))), labsById);
+              const b = churnTotals(g.events.filter((e) => inWin(e, windowOf(year, q))), labsById);
+              return (
+                <tr key={`${g.label}-${q}`} className={byRegion && qi === 0 && g.label === "ROW" ? "row-group-start" : undefined}>
+                  {byRegion && <td style={{ fontWeight: qi === 0 ? 700 : 400, color: qi === 0 ? "var(--text)" : "var(--text-faint)" }}>{qi === 0 ? g.label : ""}</td>}
+                  <td>{q}</td><td className="num mrr-cell">{fmtAmount(a.totalMrr)}</td><td className="num mrr-cell">{fmtAmount(b.totalMrr)}</td>
+                  <td>{pctChange(b.totalMrr, a.totalMrr) == null ? <span style={{ color: "var(--text-faint)" }}>—</span> : <Delta cur={b.totalMrr} prev={a.totalMrr} />}</td>
+                  <td className="num">{a.churnedLabs}</td><td className="num">{a.contractionLabs}</td><td className="num">{b.churnedLabs}</td><td className="num">{b.contractionLabs}</td>
+                </tr>
+              );
+            }))}</tbody>
+          </table></div>
+        );
+        const yearTable = (byRegion) => (
+          <div className="table-scroll"><table className="child-mini">
+            <thead><tr>{byRegion && <th>Region</th>}<th>Year</th><th className="num">Churn MRR</th><th className="num">Contraction MRR</th><th className="num">Total</th><th>Change</th><th className="num">Recovered</th><th className="num">Churned labs</th><th className="num">Contraction labs</th></tr></thead>
+            <tbody>{allYears.length ? groups(byRegion).flatMap((g) => allYears.map((y, yi) => {
+              const t = churnTotals(g.events.filter((e) => inWin(e, windowOf(y, ""))), labsById);
+              const prev = yi > 0 ? churnTotals(g.events.filter((e) => inWin(e, windowOf(allYears[yi - 1], ""))), labsById) : null;
+              const change = prev && pctChange(t.totalMrr, prev.totalMrr) != null;
+              return (
+                <tr key={`${g.label}-${y}`} className={byRegion && yi === 0 && g.label === "ROW" ? "row-group-start" : undefined}>
+                  {byRegion && <td style={{ fontWeight: yi === 0 ? 700 : 400, color: yi === 0 ? "var(--text)" : "var(--text-faint)" }}>{yi === 0 ? g.label : ""}</td>}
+                  <td>{y}</td><td className="num mrr-cell">{fmtAmount(t.churnedMrr)}</td><td className="num mrr-cell">{fmtAmount(t.contractionMrr)}</td>
+                  <td className="num mrr-cell"><b>{fmtAmount(t.totalMrr)}</b></td>
+                  <td title={prev ? `vs ${allYears[yi - 1]}` : "No earlier year to compare with"}>{change ? <Delta cur={t.totalMrr} prev={prev.totalMrr} /> : <span style={{ color: "var(--text-faint)" }}>—</span>}</td>
+                  <td className="num mrr-cell">{fmtAmount(t.recoveredMrr)}</td><td className="num">{t.churnedLabs}</td><td className="num">{t.contractionLabs}</td>
+                </tr>
+              );
+            })) : <tr><td colSpan={byRegion ? 9 : 8} style={{ textAlign: "center", color: "var(--text-faint)" }}>Nothing recorded yet.</td></tr>}</tbody>
+          </table></div>
+        );
         return (
           <>
             <Card title={`Monthly MRR loss — 24 months to Dec ${year}`}>
               <LossBars stacked items={monthItems} bind={bind} />
             </Card>
-            <div className="churn-grid churn-grid-2" style={{ marginTop: 14 }}>
-              <Card title={`Quarterly — ${year} vs ${compareYear}`} info="Total MRR lost (churn + contraction) per quarter in each year.">
-                <div className="table-scroll"><table className="child-mini">
-                  <thead><tr><th>Quarter</th><th className="num">{compareYear}</th><th className="num">{year}</th><th>Change</th><th className="num">Churned / contraction labs {year}</th></tr></thead>
-                  <tbody>{QUARTERS.map((q) => {
-                    const a = churnTotals(counted.filter((e) => inWin(e, windowOf(compareYear, q))), labsById);
-                    const b = churnTotals(counted.filter((e) => inWin(e, windowOf(year, q))), labsById);
-                    return <tr key={q}><td>{q}</td><td className="num mrr-cell">{fmtAmount(a.totalMrr)}</td><td className="num mrr-cell">{fmtAmount(b.totalMrr)}</td><td><Delta cur={b.totalMrr} prev={a.totalMrr} /></td><td className="num">{b.churnedLabs} / {b.contractionLabs}</td></tr>;
-                  })}</tbody>
-                </table></div>
-              </Card>
-              <Card title="Year on year">
-                <div className="table-scroll"><table className="child-mini">
-                  <thead><tr><th>Year</th><th className="num">Churn MRR</th><th className="num">Contraction MRR</th><th className="num">Total</th><th className="num">Recovered</th><th className="num">Churned labs</th></tr></thead>
-                  <tbody>{allYears.length ? allYears.map((y) => {
-                    const t = churnTotals(counted.filter((e) => inWin(e, windowOf(y, ""))), labsById);
-                    return <tr key={y}><td>{y}</td><td className="num mrr-cell">{fmtAmount(t.churnedMrr)}</td><td className="num mrr-cell">{fmtAmount(t.contractionMrr)}</td><td className="num mrr-cell"><b>{fmtAmount(t.totalMrr)}</b></td><td className="num mrr-cell">{fmtAmount(t.recoveredMrr)}</td><td className="num">{t.churnedLabs}</td></tr>;
-                  }) : <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-faint)" }}>Nothing recorded yet.</td></tr>}</tbody>
-                </table></div>
-              </Card>
-            </div>
+            {/* One table per row (Dec 28 2026): side by side, the count and Change columns needed a sideways scroll. */}
+            <Card style={{ marginTop: 14 }} title={`Quarterly — ${year} vs ${compareYear}`} info="Total MRR lost (churn + contraction) per quarter in each year, and how many labs churned or had a contraction in each quarter (a lab counts once per column).">
+              {quarterTable(false)}
+            </Card>
+            <Card style={{ marginTop: 14 }} title="Year on year" info="Each year's MRR lost, how many labs churned or had a contraction (a lab counts once per column), and the change in total MRR lost vs the year before.">
+              {yearTable(false)}
+            </Card>
+            <Card style={{ marginTop: 14 }} title={`Quarterly by region — ${year} vs ${compareYear}`} info="The quarterly table split by the lab's region: Domestic (India) and ROW (rest of the world).">
+              {quarterTable(true)}
+            </Card>
+            <Card style={{ marginTop: 14 }} title="Year on year by region" info="The year-on-year table split by the lab's region: Domestic (India) and ROW (rest of the world). Change = vs the same region the year before.">
+              {yearTable(true)}
+            </Card>
             <Card title="CSM-wise history (total MRR lost)" style={{ marginTop: 14 }}>
               <div className="table-scroll"><table className="child-mini">
                 <thead><tr><th>CSM</th>{allYears.map((y) => <th key={y} className="num">{y}</th>)}</tr></thead>

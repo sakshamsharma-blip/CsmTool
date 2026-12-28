@@ -226,7 +226,7 @@ export function TestimonialDetail({ row: t, modules, labName, csm, onOpenLab, on
 }
 
 // Add / edit a testimonial (side panel). The CSM always comes from the lab.
-export function TestimonialForm({ value, modules, labOptions, labCsm, pocsFor, onAddPoc, saving, onClose, onSave, showToast }) {
+export function TestimonialForm({ value, modules, labOptions, labCsm, pocsFor, onAddPoc, canSetTarget, saving, onClose, onSave, showToast }) {
   const [t, setT] = useState(value);
   const [topicSearch, setTopicSearch] = useState("");
   const [open, setOpen] = useState(() => new Set()); // every group starts collapsed; open the ones you need
@@ -250,7 +250,7 @@ export function TestimonialForm({ value, modules, labOptions, labCsm, pocsFor, o
             <div className="tmpl-field"><label>CSM</label><input style={{ ...field, background: "var(--surface-2)" }} value={t.labId ? labCsm(t.labId) : ""} placeholder="From the lab" readOnly title="Always the lab's CSM" /></div>
           </div>
           <div className="tmpl-field" style={{ marginTop: 10 }}><label>Contact person *</label>
-            <PocPicker labId={t.labId} name={t.personName} designation={t.designation} pocsFor={pocsFor} onAddPoc={onAddPoc}
+            <PocPicker labId={t.labId} name={t.personName} designation={t.designation} pocsFor={pocsFor} onAddPoc={onAddPoc} canSetTarget={canSetTarget}
               onPick={(c) => set({ personName: c.name, designation: c.designation || "" })} showToast={showToast} />
           </div>
 

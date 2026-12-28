@@ -196,8 +196,9 @@ export default function App() {
       role,
       isHead: hasLeadAccess(role),
       isAdmin: csmDirectory.find((c) => c.name === myName)?.role === "Admin",
-      // People who own at least one lab — the only names offered in Team View's CSM dropdown.
-      csmsWithLabs: [...new Set(labs.map((l) => l.csm).filter(Boolean))],
+      // People who own at least one lab — the only names offered in Team View's CSM dropdown. Disabled people (User
+      // Management → inactive) are left out (decision Dec 28 2026): they drop off every CSM dropdown, KPI and CSM table.
+      csmsWithLabs: [...new Set(labs.map((l) => l.csm).filter(Boolean))].filter((n) => csmDirectory.find((c) => c.name === n)?.active !== false),
     };
   }, [currentCSM, myName, csmDirectory, labs]);
 

@@ -14,6 +14,7 @@ import {
   INVOICE_TYPES, isRecurringInvoice, invoiceTypeLabel, monthlyEquivalent, coveredUntil, invoiceTypeForCycle,
   invoiceBalance, invoiceStatusLabel,
 } from "../lib/invoices";
+import { RAISE_INVOICE_KEY } from "../lib/collectionReport";
 import { LAB_TYPES, updateLabStatus, updateLabTestimonial, updateLabDetails, updateLabBillingMode, updateLabMRR, fetchMrrHistory } from "../lib/labs";
 import { HEALTH_STATUSES, isHealthyStatus, logLabPulse } from "../lib/pulse";
 import { fetchAllVisits, fetchVisitById, updateVisit } from "../lib/visits";
@@ -442,6 +443,19 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     loadInvoices();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lab.id]);
+  // Collections → Lab-wise View → "To be raised" (Dec 28 2026): open Enter Manually filled in with that month and the
+  // last invoice's type and amounts (all editable). Read once, then cleared.
+  useEffect(() => {
+    if (tab !== "collections") return;
+    let pre = null;
+    try { pre = JSON.parse(sessionStorage.getItem(RAISE_INVOICE_KEY) || "null"); } catch { pre = null; }
+    if (!pre || pre.labId !== lab.id) return;
+    try { sessionStorage.removeItem(RAISE_INVOICE_KEY); } catch { /* storage unavailable */ }
+    setUploadFile(null); setUploadError("");
+    setUploadForm({ invoiceNumber: "", invoiceDate: pre.invoiceDate || "", invoiceType: pre.invoiceType || invoiceTypeForCycle(lab.paymentCycle), subTotal: pre.subTotal ?? null, total: pre.total ?? null, extractedOk: true });
+    setUploadStage("confirm"); setUploadOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, lab.id]);
 
   async function handleUpdateInvoiceCollected(inv, overrideAmount) {
     const val = overrideAmount != null ? overrideAmount : parseFloat(invManualInputs[inv.id]);
@@ -1169,7 +1183,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
           </div>
         </div>
       )}
-      {tab === "contacts" && SUPABASE_CONFIGURED && <LabContactsCard lab={lab} csmId={idByName?.[currentCSM]} showToast={showToast} />}
+      {tab === "contacts" && SUPABASE_CONFIGURED && <LabContactsCard lab={lab} csmId={idByName?.[currentCSM]} showToast={showToast} canSetTarget={!!viewer.isHead} />}
       {tab === "documents" && <LabDocumentsTab lab={lab} csmId={idByName?.[currentCSM]} showToast={showToast} />}
 
       <Modal
@@ -1463,6 +1477,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
           key={lab.id}
           lab={lab} modules={modules} plans={plans} idByName={idByName} currentCSM={currentCSM}
           myProfileId={idByName?.[viewer.myName]} isHead={viewer.isHead}
+          childLabs={lab.type === "Child" ? [] : labs.filter((c) => c.type === "Child" && c.parent === lab.id)}
           showToast={showToast} onPatchLab={onPatchLab}
           onChanged={() => {
             fetchLabActivity(lab.id).then(setActivity).catch((err) => console.error(err));
@@ -1933,8 +1948,8 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
                     <tr key={e.id} className={visitId ? "clickable" : undefined} style={visitId ? { cursor: "pointer" } : undefined} onClick={visitId ? () => openVisitDetail(visitId) : undefined} title={visitId ? "Open this visit's details" : undefined}>
                       <td className="adate">{d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}<br />{d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</td>
                       <td><span className="aicon">{ACTIVITY_ICONS[e.kind] || "📝"}</span>{e.title}{visitId && <span style={{ marginLeft: 6, fontSize: 10.5, color: "var(--accent)", fontWeight: 700 }}>View →</span>}</td>
-                      <td style={{ color: "var(--text-dim)" }}>{e.meta || "—"}</td>
-                      <td>{nameById[e.csm_id] || "System"}</td>
+                      <td className="act-details-cell"><ActivityDetails entry={e} /></td>
+                      <td style={{ whiteSpace: "nowrap" }}>{nameById[e.csm_id] || "System"}</td>
                     </tr>
                   );
                 })}
@@ -1949,6 +1964,30 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
         )
       )}
 
+    </div>
+  );
+}
+
+// Lab History → Details (Dec 28 2026): long text (a WhatsApp check-in's notes) is cut to 2 lines with "Show more", so the
+// Performed By column stays in view. A POC edit lists each changed field as old → new.
+function ActivityDetails({ entry }) {
+  const [open, setOpen] = useState(false);
+  const changes = Array.isArray(entry.details?.changes) ? entry.details.changes : null;
+  if (changes && changes.length) {
+    const head = String(entry.meta || "").split(" · ")[0];
+    return (
+      <div className="act-details">
+        {head && <div style={{ marginBottom: 3 }}>{head}</div>}
+        {changes.map((c, i) => <div key={i} className="act-change"><b>{c.field}:</b> <span className="act-from">{c.from}</span> → <span className="act-to">{c.to}</span></div>)}
+      </div>
+    );
+  }
+  const text = entry.meta || "—";
+  const long = text.length > 180;
+  return (
+    <div className="act-details">
+      <div className={long && !open ? "act-clamp" : undefined}>{text}</div>
+      {long && <button type="button" className="act-more" onClick={(ev) => { ev.stopPropagation(); setOpen((o) => !o); }}>{open ? "Show less" : "Show more"}</button>}
     </div>
   );
 }

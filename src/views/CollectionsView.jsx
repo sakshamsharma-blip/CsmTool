@@ -16,7 +16,21 @@ import SearchSelect from "../components/SearchSelect";
 import { labSelectOptions } from "../lib/selectOptions";
 import ClearFilters from "../components/ClearFilters";
 import ReminderModal from "../components/ReminderModal";
-import { toLocalISODate } from "../lib/dates";
+import { toLocalISODate, todayISO } from "../lib/dates";
+import { fetchAllTasks } from "../lib/tasks";
+import { buildDemoInvoices } from "../lib/demoSeed";
+import { buildClientRow, summarizeRows, agingEntries, RAISE_INVOICE_KEY } from "../lib/collectionReport";
+import { LabWiseTab, CsmSummaryTab, AgingTab, ReportTiles } from "../components/CollectionReport";
+
+// Collections tabs (decision Dec 28 2026): one sidebar item, four tabs. The first three read the invoices on each lab's
+// Collections tab (lib/collectionReport.js); Follow-ups is the list this page used to be.
+const TABS = [
+  { key: "lab", label: "Lab-wise View" },
+  { key: "csm", label: "CSM-wise Summary" },
+  { key: "aging", label: "Aging Analysis" },
+  { key: "followups", label: "Follow-ups" },
+];
+
 
 // "Past due, not reminded in 7+ days" filter: money past its due date and no reminder logged in the last week.
 const REMIND_GAP_DAYS = 7;
@@ -40,13 +54,25 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
   const [addError, setAddError] = useState(false);
   const [fLab, setFLab] = useSessionState("collections.fLab", "");
   const [fBucket, setFBucket] = useSessionState("collections.fBucket", "");
+  const [tab, setTab] = useSessionState("collections.tab", "lab");
+  const [year, setYear] = useSessionState("collections.year", Number(todayISO().slice(0, 4)));
+  const [tasks, setTasks] = useState([]);
+  // Region → Country → State → City (Dec 28 2026), like Lab-wise MRR: each only offers what exists inside the choices
+  // before it, and they narrow every tab and its tiles (by the client's — parent lab's — location).
+  const [fRegion, setFRegion] = useSessionState("collections.region", "");
+  const [fCountry, setFCountry] = useSessionState("collections.country", "");
+  const [fState, setFState] = useSessionState("collections.state", "");
+  const [fCity, setFCity] = useSessionState("collections.city", "");
 
   async function loadAll() {
-    if (!SUPABASE_CONFIGURED) { setLoading(false); return; }
+    // Demo mode (no database): sample invoices kept in memory, so the report tabs can be tried.
+    if (!SUPABASE_CONFIGURED) { setInvoices(buildDemoInvoices(todayISO())); setLoading(false); return; }
     setLoading(true);
     setError(null);
     try {
-      const [collItems, inv, rem] = await Promise.all([fetchAllCollectionsItems(), fetchAllInvoices(), fetchLatestReminders().catch(() => ({}))]);
+      const names = Object.fromEntries(Object.entries(idByName || {}).map(([n, id]) => [id, n]));
+      const [collItems, inv, rem, tk] = await Promise.all([fetchAllCollectionsItems(), fetchAllInvoices(), fetchLatestReminders().catch(() => ({})), fetchAllTasks(names).catch(() => [])]);
+      setTasks(tk);
       setItems(collItems);
       setInvoices(inv);
       setReminders(rem);
@@ -56,16 +82,22 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
   }
   useEffect(() => { loadAll(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
-  if (!SUPABASE_CONFIGURED) {
-    return <div className="table-card" style={{ padding: 40, textAlign: "center", color: "var(--text-faint)" }}>Demo mode — Collections needs a database connected.</div>;
-  }
   if (loading) return <div style={{ padding: 30, textAlign: "center", color: "var(--text-faint)" }}>Loading collections…</div>;
   if (error) return <div className="error-banner">Couldn't load collections — {error}</div>;
 
   const scopeLabel = teamAll ? "the whole team" : scopeCsm;
 
   const allRows = computeLabRollup(labs);
-  const rows = scopeCsm ? allRows.filter((r) => r.csm === scopeCsm || r.children.some((c) => c.csm === scopeCsm)) : allRows;
+  const scopedRows = scopeCsm ? allRows.filter((r) => r.csm === scopeCsm || r.children.some((c) => c.csm === scopeCsm)) : allRows;
+  const inRegion = scopedRows.filter((r) => !fRegion || r.region === fRegion);
+  const countryOptions = [...new Set(inRegion.map((r) => r.country).filter((v) => v && v !== "—"))].sort();
+  const inCountry = inRegion.filter((r) => !fCountry || r.country === fCountry);
+  const stateOptions = [...new Set(inCountry.map((r) => r.state).filter((v) => v && v !== "—"))].sort();
+  const cityOptions = [...new Set(inCountry.filter((r) => !fState || r.state === fState).map((r) => (r.city || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const rows = inCountry
+    .filter((r) => !fState || r.state === fState)
+    .filter((r) => !fCity || (r.city || "").trim().toLowerCase() === fCity.toLowerCase());
+  const placeActive = !!(fRegion || fCountry || fState || fCity);
   const flat = flattenRollup(rows);
   const flatIds = new Set(flat.map((l) => l.id));
   const labsById = {};
@@ -138,15 +170,70 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
   const fmtDueDate = (iso) => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "2-digit" });
   const fmtDay = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
+  // ---- the report tabs ----
+  const tabKey = TABS.some((t) => t.key === tab) ? tab : "lab";
+  const currentMonth = todayISO().slice(0, 7);
+  const years = [...new Set([Number(currentMonth.slice(0, 4)), ...invoices.map((iv) => Number((iv.invoiceDate || "").slice(0, 4))).filter(Boolean)])].sort((a, b) => b - a);
+  const reportYear = years.includes(Number(year)) ? Number(year) : years[0];
+  // Every client in view; a churned / transferred one only when it was invoiced in the year.
+  const reportRows = rows.map((c) => buildClientRow(c, invoices, reportYear, currentMonth)).filter((r) => (r.outOfBook ? r.invoiceCount > 0 : true));
+  const reportNames = teamAll ? teamNames : [scopeCsm].filter(Boolean);
+  const aging = agingEntries(rows, invoices);
+  function openReminder(clientOrRow) {
+    const id = clientOrRow.id || clientOrRow.labId;
+    const s = labSummaries.find((x) => x.labId === id);
+    if (s) setReminderFor(s);
+    else setReminderFor({ lab: labsById[id], labId: id, outstanding: 0, status: "Paid up" });
+  }
+  function raiseInvoice(row, cell) {
+    const last = row.latest;
+    const labId = last?.labId || row.id;
+    try {
+      sessionStorage.setItem(RAISE_INVOICE_KEY, JSON.stringify({ labId, invoiceDate: `${cell.ym}-01`, invoiceType: last?.invoiceType || null, subTotal: last?.subTotal ?? null, total: last?.total ?? null }));
+    } catch { /* storage unavailable: the form just opens empty */ }
+    onOpenLab(labId, "collections");
+  }
+  function pickCsm(name) { setScope("team"); setCsmFilter(name); setTab("lab"); }
+  const yearPicker = tabKey === "lab" || tabKey === "csm" ? (
+    <select className="dash-select" value={reportYear} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year" title="Year">
+      {years.map((y) => <option key={y} value={y}>{y}</option>)}
+    </select>
+  ) : null;
+
   return (
     <div>
       <h1 className="page-title">
         Collections
         <InfoTip>Upload a lab's invoice on its own Collections tab — the invoice date, amount and type (Monthly / Quarterly / Half-yearly / Annual, or a one-off Pro-Rata) are read automatically and you confirm before saving. Invoices track what's billed and still owed here; they don't change any lab's MRR. Due date is the last day to pay (invoice date + that lab's Credit Days − 1), so it's overdue from the next day — e.g. invoice Oct 1 with 7 credit days is due Oct 7 and 1 day overdue on Oct 8. Each lab's status comes from its oldest unpaid invoice or item: Paid up (nothing outstanding), Upcoming (due date still ahead), Due today, Overdue (1–29 days past) or Critical (30+ days past). Log Reminder only records that you chased the lab — nothing is sent.</InfoTip>
       </h1>
-      <p className="page-sub">Outstanding dues for labs assigned to <b>{scopeLabel}</b>.</p>
+      <p className="page-sub">{tabKey === "lab" ? <>Every client's invoices month by month for {reportYear} — <b>{scopeLabel}</b>. Click a month for its invoices; "To be raised" adds the missing one.</>
+        : tabKey === "csm" ? <>How each CSM's clients are paying in {reportYear} — <b>{scopeLabel}</b>.</>
+        : tabKey === "aging" ? <>Everything unpaid today, by how long it's past its due date — <b>{scopeLabel}</b>.</>
+        : <>Outstanding dues for labs assigned to <b>{scopeLabel}</b>.</>}</p>
 
-      <ScopeToggle isHead={isHead} scope={scope} setScope={setScope} csmFilter={csmFilter} setCsmFilter={setCsmFilter} csmNames={teamNames} labType={labType} setLabType={setLabType} aside={<FxRate />} />
+      <ScopeToggle isHead={isHead} scope={scope} setScope={setScope} csmFilter={csmFilter} setCsmFilter={setCsmFilter} csmNames={teamNames} labType={labType} setLabType={setLabType} aside={<FxRate />} extra={yearPicker} />
+
+      <div className="filters cr-place">
+        <select value={fRegion} onChange={(e) => { setFRegion(e.target.value); setFCountry(""); setFState(""); setFCity(""); }} aria-label="Region">
+          <option value="">All regions</option><option value="Domestic">Domestic</option><option value="ROW">ROW</option>
+        </select>
+        <span style={{ minWidth: 160 }}><SearchSelect value={fCountry} onChange={(v) => { setFCountry(v); setFState(""); setFCity(""); }} options={countryOptions.map((n) => ({ value: n, label: n }))} emptyLabel="All countries" placeholder="All countries" /></span>
+        <span style={{ minWidth: 160 }}><SearchSelect value={fState} onChange={(v) => { setFState(v); setFCity(""); }} options={stateOptions.map((n) => ({ value: n, label: n }))} emptyLabel="All states" placeholder="All states" /></span>
+        <span style={{ minWidth: 160 }}><SearchSelect value={fCity} onChange={setFCity} options={cityOptions.map((n) => ({ value: n, label: n }))} emptyLabel="All cities" placeholder="All cities" /></span>
+        <ClearFilters active={placeActive} onClear={() => { setFRegion(""); setFCountry(""); setFState(""); setFCity(""); }} />
+        {placeActive && <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{rows.length} of {scopedRows.length} clients</span>}
+      </div>
+
+      <div className="tabbar">
+        {TABS.map((t) => <button key={t.key} className={`tabbtn${tabKey === t.key ? " active" : ""}`} onClick={() => setTab(t.key)}>{t.label}</button>)}
+      </div>
+
+      {(tabKey === "lab" || tabKey === "csm") && <ReportTiles summary={summarizeRows(reportRows)} />}
+      {tabKey === "lab" && <LabWiseTab rows={reportRows} year={reportYear} onOpenLab={onOpenLab} onRaise={raiseInvoice} onReminder={openReminder} />}
+      {tabKey === "csm" && <CsmSummaryTab rows={reportRows} year={reportYear} csmNames={reportNames} tasks={tasks} onPickCsm={pickCsm} />}
+      {tabKey === "aging" && <AgingTab entries={aging} csmNames={reportNames} onOpenLab={onOpenLab} onReminder={openReminder} />}
+
+      {tabKey === "followups" && <>
 
       <div className="summary-grid" style={{ gridTemplateColumns: "repeat(4,1fr)", marginBottom: 18 }}>
         <div className="stile"><div className="sval">{fmtAmount(totalOutstanding)}</div><div className="slabel">Total Outstanding</div></div>
@@ -197,6 +284,7 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
           ))}</tbody>
         </table></div>)}</Paginated></div>
       )}
+      </>}
 
       {reminderFor && (
         <ReminderModal key={reminderFor.labId} open lab={reminderFor.lab} outstanding={reminderFor.outstanding} status={reminderFor.status}

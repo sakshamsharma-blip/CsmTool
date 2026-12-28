@@ -10,7 +10,7 @@ const EMPTY = { name: "", designation: "", phone: "", email: "", minProactive: "
 
 // Lab page → "Points of Contact" tab: the people at this lab a CSM deals with. These are what Log Check-in offers
 // under "Person Contacted".
-export default function LabContactsCard({ lab, csmId, showToast }) {
+export default function LabContactsCard({ lab, csmId, showToast, canSetTarget = false }) {
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,8 +39,8 @@ export default function LabContactsCard({ lab, csmId, showToast }) {
     if (!f.name.trim()) { showToast?.("Enter the contact's name."); return; }
     setSaving(true);
     try {
-      if (editing.contact) await updateLabContact(editing.contact, f, csmId);
-      else await addLabContact(lab.id, f, csmId);
+      if (editing.contact) await updateLabContact(editing.contact, f, csmId, { canSetTarget });
+      else await addLabContact(lab.id, f, csmId, { canSetTarget });
       setEditing(null);
       await load();
       showToast?.("Contact saved.");
@@ -108,9 +108,12 @@ export default function LabContactsCard({ lab, csmId, showToast }) {
             ))}
             <div className="tmpl-field" style={{ marginBottom: 10 }}>
               <label>Minimum Proactive Check-ins per Month</label>
-              <input type="number" min="0" max="31" step="1" style={field} value={editing.f.minProactive} placeholder="e.g. 2 — leave empty for no target"
+              <input type="number" min="0" max="31" step="1" style={field} value={editing.f.minProactive} placeholder={canSetTarget ? "e.g. 2 — leave empty for no target" : "No target"}
+                disabled={!canSetTarget} aria-label="Minimum Proactive Check-ins per Month"
                 onChange={(e) => setEditing((x) => ({ ...x, f: { ...x.f, minProactive: e.target.value } }))} />
-              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>How many Proactive check-ins with this person are expected every month. Counted from Log Check-in when Person Contacted is this name; shown here as done / left and in the Dashboard's compliance stats.</div>
+              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>{canSetTarget
+                ? "How many Proactive check-ins with this person are expected every month. Counted from Log Check-in when Person Contacted is this name; shown here as done / left and in the Dashboard's compliance stats."
+                : "Set by a CSM Lead. How many Proactive check-ins with this person are expected every month."}</div>
             </div>
           </>
         )}
