@@ -487,6 +487,30 @@ with the same context and follows the same rules. Read it fully before making ch
   track** 80%+ and within credit · **At risk** otherwise — `performanceOf`); row click → that CSM's Lab-wise View. **Aging Analysis**: every unpaid
   invoice today (any year) in Not due yet / 1–15 / 16–29 / 30–60 / 61–90 / 90+ days, tiles + by CSM + the invoice list (click to narrow).
   **Follow-ups** = the earlier Collections list, unchanged. **Region → Country → State → City** filters (session `collections.region/country/state/city`, each offering only what exists inside the choices before it, by the client's location) sit above the tabs and narrow all four tabs and their tiles. Demo mode now shows Collections with sample invoices (`buildDemoInvoices`, memory only).
+- **Dec 31 2026 batch** (migration 0061):
+  - **Collections Lab-wise View**: the first four columns (Lab, CSM, Cycle · Credit, Avg TAT / Credit) stay frozen while scrolling sideways
+    (`.cr-frozen` / `.cr-fz0..3`). Credit days are read as a NUMBER (`buildClientRow`; labs map them as text, which once added up to "1.8e+262" /
+    Infinity). A Part-paid cell also says how late it is ("Part · $1,089 due · 32 days overdue"), coloured by status; overdue counts from the due date.
+  - **Invoices in £ / €** (ROW labs only): the PDF reader picks up £ / € / GBP / EUR ("Pound Sterling", "Euro") and the form has an **Invoice
+    Currency** select. Amounts are typed as printed and converted to USD at the ECB rate of the INVOICE DATE (`fetchRateOn` in `lib/fx.js`,
+    Frankfurter historical; a weekend uses the last working day), then LOCKED: the invoice stores `orig_currency`, `orig_sub_total`, `orig_total`,
+    `orig_collected`, `fx_rate`, `fx_date`. Payments are typed in £ / € and converted at the same rate. A future-dated invoice gets the latest rate,
+    `fx_estimated = true` ("est."), and is re-priced at its own date's rate once that date arrives (`repriceEstimatedInvoices`, run when invoices
+    load). `INVOICE_CURRENCIES`, `currencySymbol`, `convertAt` in `lib/invoiceRules.js`.
+  - **Invoice types** add `Years2`…`Years5` (24–60 months) and **Custom** (years 0–5 + months 0–11, stored `Months:<n>`, max 71); the PDF's
+    "Invoice for 2 year(s)" / "24 months" → `Years2`. **Payment Cycle** adds "2 Years"…"5 Years" and Custom (stored "<n> Months"); shown with
+    `cycleLabel` ("1 yr 6 mo"). Pickers: `InvoiceTypeSelect` / `PaymentCycleSelect` (`components/PeriodSelect.jsx`).
+  - **Credit Days are locked** after a lab is created: only a CSM Lead / Manager / Admin changes them (Lab Details; a CSM sees them read-only with a
+    🔒 note); DB trigger `labs_credit_days_lead_only` (0061). Add Lab still sets them.
+  - **Lab History** table scrolls sideways and keeps Performed By in view (`.activity-table`, fixed column widths, `no-resize`).
+  - **Child lab**: "← Back to Main Lab" opens the parent; the breadcrumb names the parent.
+  - **Delete on Expansion → Deals & Purchases** (reason required, logged to Lab History): a Manual deal by its CSM or a Lead
+    (`deleteExpansionOpportunity`); a Feature purchase by a Lead / Admin only (`deleteFeaturePurchase` in `lib/pitch.js`) — the purchase record goes
+    and the feature returns to **Trial** (param_change "Stage: Purchased → Trial", Adoption task closed, Expansion task at Trial).
+  - **Visits & Meetings** notes keep their line breaks, cut to 6 lines with Show more.
+  - **MRR by Segment × CSM / Client Count** tables list only active CSMs. **Adoption / Expansion pages** leave out Churned / Transferred clients
+    (`liveGroups` in `lib/labRollup.js`, as KPI does).
+  - **Feedback & NPS**: the period picker sits in the My Labs / Team View row (with the CSM filter) and offers **Last month**.
 - **Adoption Template editing**: changes to a module (name, weight, description) and its parameters (type,
   category, weight, name, description, add/remove) are a DRAFT until "Save Changes"; "Discard" reverts. Plan
   ticks ("Apply Rules"/"Plans") and the module-total Rescale still apply straight away. Modules are ordered by
@@ -506,8 +530,10 @@ with the same context and follows the same rules. Read it fully before making ch
   come from the CSS variables in `index.css` (`var(--surface)`, `--surface-2/3`, `--text`, …) — never hard-code
   `#fff` or light greys for backgrounds, or that spot stays white in dark mode. Dark values live under
   `:root[data-theme="dark"]`.
-- **Plans** are a real named entity (LIMS Starter/Growth/Advance/Premium/Enterprise), each with a
-  default module/param set. **A newly created module joins every Plan** (`handleAddModule` in App.jsx), so its
+- **Plans** are a real named entity, each with a default module/param set. **Renamed to regions Dec 31 2026 (0062, names only)**: Domestic
+  (id `starter`), ROW (`growth`), Africa (`advance`), Middle East (`premium`), Europe (`enterprise`) — the ids keep the old tier words. No lab was
+  moved: CSMs / Leads put each lab on its right plan with Lab Details → Change Plan (anyone who can see the lab; logged "Plan Changed"). All five
+  plans hold the same 9 modules, so a plan change doesn't move scores. **A newly created module joins every Plan** (`handleAddModule` in App.jsx), so its
   Adoption-category parameters default to In plan; a Lead / Admin can untick Plans in "Apply Rules". A lab's Plan only decides each parameter's DEFAULT In plan / Not in plan; the lab's
   CSM can change any parameter (with a comment) without renaming or forking the Plan.
 - **Purchasing an Expansion feature** ("Added" stage, or "Mark purchased" on the Adoption tab) asks
@@ -615,7 +641,9 @@ with the same context and follows the same rules. Read it fully before making ch
 - **Still conceptual / not real yet**: Zoho Books sync for Collections (currently simulated/
   manual), full Plan CRUD beyond toggling module/param membership. **Support & Tickets** is a sidebar link that opens
   Flow (https://creliohealthflow.vercel.app/, the CS ↔ Product escalation tracker) in a new tab.
-- Latest migration: `0060_poc_target_lead_only_feedback_kpi.sql` (POC target Lead-only trigger + `feedback` KPI key) — **applied Dec 28 2026**;
+- Latest migration: `0062_rename_plans_regional.sql` (plan names → Domestic / ROW / Africa / Middle East / Europe) — **applied Dec 31 2026**,
+  with `0061_invoice_periods_fx_credit_days_lock.sql` (invoice types Years2–5 / Months:n, £ / € columns on invoices, Credit Days
+  Lead-only trigger) — **applied Dec 31 2026**; 0001–0062 are applied. Before them: `0060_poc_target_lead_only_feedback_kpi.sql` (POC target Lead-only trigger + `feedback` KPI key) — **applied Dec 28 2026**;
   0001–0060 are applied. Also run Dec 28 2026: `scripts/one-off/2026-12-28_delete_six_labs.sql` (deleted 6 unwanted child labs of
   Hrushikesh Shinde — 11520, 2703, 3974, 469, 470, 12851 — with guards; not a migration). Before that: `0059_contraction_approval.sql` (trigger: every CSM entry incl. contractions is a request) — **applied Dec 17 2026**;
   (0057 on Dec 16, 0058 and 0059 on Dec 17 2026.) After 0035 the RLS helpers are `private.current_profile_id()`, `private.is_lead_or_admin()`,

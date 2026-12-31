@@ -1097,3 +1097,46 @@ test("Collections: Region / Country / State / City filters narrow every tab", as
   await page.locator(".tabbar .tabbtn", { hasText: "Lab-wise View" }).click();
   await expect(page.locator(".cr-table tbody tr")).toHaveCount(6);
 });
+
+test("Invoice rules: multi-year / custom types, payment cycles, currency conversion", async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const m = await import("/src/lib/invoiceRules.js");
+    return {
+      y2: m.invoiceMonths("Years2"), y5: m.invoiceMonths("Years5"),
+      custom: m.invoiceMonths(m.customType(18)), customLabel: m.invoiceTypeLabel(m.customType(18)),
+      cycle2: m.invoiceTypeForCycle("2 Years"), cycleCustom: m.cycleLabel(m.customCycle(18)),
+      conv: m.convertAt(3642, 1.3443), sym: m.currencySymbol("GBP"),
+    };
+  });
+  expect(r.y2).toBe(24);
+  expect(r.y5).toBe(60);
+  expect(r.custom).toBe(18);
+  expect(r.customLabel).toBe("1 yr 6 mo (custom)");
+  expect(r.cycle2).toBe("Years2");
+  expect(r.cycleCustom).toBe("1 yr 6 mo");
+  expect(r.conv).toBeCloseTo(4895.94, 2);
+  expect(r.sym).toBe("£");
+});
+
+test("Collections Lab-wise View: first four columns stay frozen", async ({ page }) => {
+  await nav(page, "Collections");
+  const first = page.locator(".cr-table.cr-frozen thead th.cr-fz0");
+  await expect(first).toBeVisible();
+  await expect(first).toHaveCSS("position", "sticky");
+  await expect(page.locator(".cr-table.cr-frozen tbody td.cr-fz3").first()).toHaveCSS("position", "sticky");
+});
+
+test("Child lab: Back goes to its main lab and the breadcrumb names it", async ({ page }) => {
+  await page.goto("/#/lab/829-1/details");
+  await expect(page.getByRole("button", { name: /Back to Main Lab/ })).toBeVisible();
+  await page.getByRole("button", { name: /Back to Main Lab/ }).click();
+  await expect(page).toHaveURL(/#\/lab\/829\//);
+});
+
+test("Feedback: period picker sits in the filter row and offers Last month", async ({ page }) => {
+  await nav(page, "Feedback");
+  const sel = page.locator("select.dash-select").filter({ has: page.locator("option", { hasText: "Last month" }) }).first();
+  await expect(sel).toBeVisible();
+  await sel.selectOption("lastMonth");
+  await expect(sel).toHaveValue("lastMonth");
+});

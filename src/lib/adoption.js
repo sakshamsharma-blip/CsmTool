@@ -231,6 +231,16 @@ export async function markParamIncluded(labId, moduleKey, paramName, existingSta
   }, { statusChangedAt: new Date().toISOString(), liveStartedAt: null });
 }
 
+// A purchase deleted from Expansion (Dec 31 2026): the feature is no longer bought — back off the In-plan list (still Not in
+// plan; its rollout status resets).
+export async function unmarkParamIncluded(labId, moduleKey, paramName, existingState) {
+  const base = existingState || {};
+  await upsertParamState(labId, moduleKey, paramName, {
+    inPlan: base.inPlan ?? false, included: false, status: "To-Do",
+    expValue: base.expValue ?? null, expStage: base.expStage ?? null,
+  }, { statusChangedAt: new Date().toISOString(), liveStartedAt: null });
+}
+
 // Legacy whole-module pitch (from before every lab saw the full template). Kept so old pitch rows still work.
 export async function markModuleInScope(labId, moduleKey) {
   const { error } = await supabase.from("scope_overrides").upsert(

@@ -54,7 +54,7 @@ function downloadCsv(name, header, lines) {
 }
 
 // Date choices (Nov 24 2026). Each names the range and, where there is one, the range before it to compare against.
-const PERIOD_OPTIONS = [["all", "All time"], ["month", "This month"], ["last30", "Last 30 days"], ["quarter", "This quarter"], ["lastQuarter", "Last quarter"], ["year", "This year"], ["custom", "Custom dates…"]];
+const PERIOD_OPTIONS = [["all", "All time"], ["month", "This month"], ["lastMonth", "Last month"], ["last30", "Last 30 days"], ["quarter", "This quarter"], ["lastQuarter", "Last quarter"], ["year", "This year"], ["custom", "Custom dates…"]];
 function periodRange(kind, today, from, to) {
   const span = (p) => ({ from: p.start, to: p.end, label: p.label });
   const GRAN = { month: "Monthly", quarter: "Quarterly", year: "Yearly" };
@@ -62,6 +62,10 @@ function periodRange(kind, today, from, to) {
     const p = periodContaining(today, GRAN[kind]);
     const name = { month: "This month", quarter: "This quarter", year: "This year" }[kind];
     return { from: p.start, to: today, label: `${name} (${p.label})`, prev: span(previousPeriod(p)) };
+  }
+  if (kind === "lastMonth") {
+    const p = previousPeriod(periodContaining(today, "Monthly"));
+    return { from: p.start, to: p.end, label: `Last month (${p.label})`, prev: span(previousPeriod(p)) };
   }
   if (kind === "lastQuarter") {
     const p = previousPeriod(periodContaining(today, "Quarterly"));
@@ -348,20 +352,23 @@ export default function FeedbackView({ labs: allLabs, modules = [], viewer, idBy
           <h1 className="page-title">Feedback &amp; NPS</h1>
           <p className="page-sub">Track customer feedback, NPS, testimonials and follow-ups — recorded from Google Forms, email or WhatsApp. Viewing <b>{teamAll ? "the whole team" : scopeCsm}</b>'s labs.</p>
         </div>
-        <div className="fb-period">
-          <select value={fPeriod} onChange={(e) => setFPeriod(e.target.value)} aria-label="Date range">
-            {PERIOD_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-          {fPeriod === "custom" && <>
-            <input style={input} type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
-            <span className="fb-faint">to</span>
-            <input style={input} type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
-          </>}
-        </div>
       </div>
       {error && <div className="error-banner">{error}</div>}
 
-      <ScopeToggle isHead={isHead} scope={scope} setScope={setScope} csmFilter={csmFilter} setCsmFilter={setCsmFilter} csmNames={teamNames} labType={labType} setLabType={setLabType} />
+      {/* The period sits in the filter row with CSM and Lab Type (Dec 31 2026), not in the top-right corner. */}
+      <ScopeToggle isHead={isHead} scope={scope} setScope={setScope} csmFilter={csmFilter} setCsmFilter={setCsmFilter} csmNames={teamNames} labType={labType} setLabType={setLabType}
+        extra={(
+          <span className="fb-period">
+            <select className="dash-select" value={fPeriod} onChange={(e) => setFPeriod(e.target.value)} aria-label="Date range">
+              {PERIOD_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+            {fPeriod === "custom" && <>
+              <input style={input} type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
+              <span className="fb-faint">to</span>
+              <input style={input} type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+            </>}
+          </span>
+        )} />
 
       {/* Tabs on the left, Export / Record on the right; filters below. */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>

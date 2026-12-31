@@ -4,7 +4,7 @@ import { SUPABASE_CONFIGURED } from "../supabaseClient";
 import { fmtAmount, fmtMoney, toINR } from "../lib/format";
 import { computeLabRollup, flattenRollup } from "../lib/labRollup";
 import { fetchAllCollectionsItems, addCollectionsItem, fetchLatestReminders, labDueSummary, dueText, isLateStatus, daysSince, AGING_COLORS, COLLECTION_STATUSES, CRITICAL_DAYS } from "../lib/collections";
-import { fetchAllInvoices } from "../lib/invoices";
+import { fetchAllInvoices, repriceEstimatedInvoices } from "../lib/invoices";
 import { filterLabsByLabType } from "../lib/labs";
 import { useScopedCsm } from "../lib/useScopedCsm";
 import ScopeToggle from "../components/ScopeToggle";
@@ -71,7 +71,7 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
     setError(null);
     try {
       const names = Object.fromEntries(Object.entries(idByName || {}).map(([n, id]) => [id, n]));
-      const [collItems, inv, rem, tk] = await Promise.all([fetchAllCollectionsItems(), fetchAllInvoices(), fetchLatestReminders().catch(() => ({})), fetchAllTasks(names).catch(() => [])]);
+      const [collItems, inv, rem, tk] = await Promise.all([fetchAllCollectionsItems(), fetchAllInvoices().then((list) => repriceEstimatedInvoices(list, todayISO())), fetchLatestReminders().catch(() => ({})), fetchAllTasks(names).catch(() => [])]);
       setTasks(tk);
       setItems(collItems);
       setInvoices(inv);
@@ -189,7 +189,9 @@ export default function CollectionsView({ labs: allLabs, viewer, idByName, onOpe
     const last = row.latest;
     const labId = last?.labId || row.id;
     try {
-      sessionStorage.setItem(RAISE_INVOICE_KEY, JSON.stringify({ labId, invoiceDate: `${cell.ym}-01`, invoiceType: last?.invoiceType || null, subTotal: last?.subTotal ?? null, total: last?.total ?? null }));
+      sessionStorage.setItem(RAISE_INVOICE_KEY, JSON.stringify({ labId, invoiceDate: `${cell.ym}-01`, invoiceType: last?.invoiceType || null,
+        // A £ / € client: the last invoice's printed amounts and currency (the new invoice gets its own date's rate).
+        subTotal: (last?.origCurrency ? last.origSubTotal : last?.subTotal) ?? null, total: (last?.origCurrency ? last.origTotal : last?.total) ?? null, currency: last?.origCurrency || null }));
     } catch { /* storage unavailable: the form just opens empty */ }
     onOpenLab(labId, "collections");
   }

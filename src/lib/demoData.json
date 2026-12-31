@@ -432,7 +432,7 @@
   "PLANS": [
     {
       "id": "starter",
-      "name": "LIMS Starter",
+      "name": "Domestic",
       "modules": [
         "registration",
         "billing",
@@ -453,7 +453,7 @@
     },
     {
       "id": "growth",
-      "name": "LIMS Growth",
+      "name": "ROW",
       "modules": [
         "registration",
         "billing",
@@ -472,7 +472,7 @@
     },
     {
       "id": "advance",
-      "name": "LIMS Advance",
+      "name": "Africa",
       "modules": [
         "registration",
         "billing",
@@ -489,7 +489,7 @@
     },
     {
       "id": "premium",
-      "name": "LIMS Premium",
+      "name": "Middle East",
       "modules": [
         "registration",
         "billing",
@@ -508,7 +508,7 @@
     },
     {
       "id": "enterprise",
-      "name": "LIMS Enterprise",
+      "name": "Europe",
       "modules": [
         "registration",
         "billing",

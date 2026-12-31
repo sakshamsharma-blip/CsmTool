@@ -1,3 +1,4 @@
+import { PaymentCycleSelect } from "./PeriodSelect";
 import { useEffect, useMemo, useState } from "react";
 import { fmtMoney, toINR, segmentFor, nativeCurrency } from "../lib/format";
 import { getCountryNames, getStatesForCountry } from "../lib/geography";
@@ -300,9 +301,7 @@ export default function AddLabDrawer({ open, onClose, onSave, labs, csmNames, pl
               </div>
               <div className="frow two">
                 <div className="field"><label>Payment Cycle <span className="req">*</span></label>
-                  <select value={form.paymentCycle} onChange={(e) => set("paymentCycle", e.target.value)}>
-                    <option>Monthly</option><option>Quarterly</option><option>Half Yearly</option><option>Annual</option>
-                  </select>
+                  <PaymentCycleSelect value={form.paymentCycle} onChange={(v) => set("paymentCycle", v)} />
                 </div>
                 <div className="field"><label>Yearly Visits Required {hierarchy !== "child" ? <span className="req">*</span> : <span className="hint" style={{ fontWeight: 400 }}>(optional)</span>}</label>
                   <input

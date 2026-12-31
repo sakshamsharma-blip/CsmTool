@@ -11,17 +11,66 @@ export const INVOICE_TYPES = [
   { value: "Quarterly", label: "Quarterly (3 months)", months: 3 },
   { value: "HalfYearly", label: "Half-yearly (6 months)", months: 6 },
   { value: "Annual", label: "Annual (12 months)", months: 12 },
+  // Multi-year and custom periods (decision Dec 31 2026). A custom one is stored as "Months:<n>" (e.g. "Months:18").
+  { value: "Years2", label: "2 years (24 months)", months: 24 },
+  { value: "Years3", label: "3 years (36 months)", months: 36 },
+  { value: "Years4", label: "4 years (48 months)", months: 48 },
+  { value: "Years5", label: "5 years (60 months)", months: 60 },
+  { value: "Custom", label: "Custom (years + months)…", months: null },
   { value: "ProRata", label: "Pro-Rata (one-off top-up)", months: null },
 ];
+export const MAX_CUSTOM_MONTHS = 71; // 5 years 11 months
+export const customType = (months) => `Months:${months}`;
+// The months of a "Months:<n>" type, else null.
+export function customMonthsOf(type) {
+  const m = /^Months:(\d{1,3})$/.exec(type || "");
+  return m ? Number(m[1]) : null;
+}
+// "1 yr 6 mo", "2 yrs", "8 mo".
+export function monthsWords(n) {
+  if (!n) return "";
+  const y = Math.floor(n / 12), m = n % 12;
+  return [y ? `${y} yr${y === 1 ? "" : "s"}` : "", m ? `${m} mo` : ""].filter(Boolean).join(" ");
+}
 export function invoiceMonths(type) {
-  return INVOICE_TYPES.find((t) => t.value === type)?.months ?? null;
+  return customMonthsOf(type) ?? INVOICE_TYPES.find((t) => t.value === type)?.months ?? null;
 }
 export function isRecurringInvoice(type) {
   return invoiceMonths(type) != null;
 }
 export function invoiceTypeLabel(type) {
-  return { Monthly: "Monthly", Quarterly: "Quarterly", HalfYearly: "Half-yearly", Annual: "Annual", ProRata: "Pro-Rata" }[type] || type;
+  const custom = customMonthsOf(type);
+  if (custom) return `${monthsWords(custom)} (custom)`;
+  return { Monthly: "Monthly", Quarterly: "Quarterly", HalfYearly: "Half-yearly", Annual: "Annual", Years2: "2 years", Years3: "3 years", Years4: "4 years", Years5: "5 years", ProRata: "Pro-Rata" }[type] || type;
 }
+
+// ---- the lab's Payment Cycle (Lab Details) ----
+// Text on the lab (no list in the database). Custom cycles are stored as "<n> Months" (e.g. "18 Months").
+export const PAYMENT_CYCLES = ["Monthly", "Quarterly", "Half Yearly", "Annual", "2 Years", "3 Years", "4 Years", "5 Years"];
+const CYCLE_MONTHS = { Monthly: 1, Quarterly: 3, "Half Yearly": 6, Annual: 12, "2 Years": 24, "3 Years": 36, "4 Years": 48, "5 Years": 60 };
+export const customCycle = (months) => `${months} Months`;
+export function cycleMonths(cycle) {
+  if (CYCLE_MONTHS[cycle]) return CYCLE_MONTHS[cycle];
+  const m = /^(\d{1,3}) Months$/.exec(cycle || "");
+  return m ? Number(m[1]) : null;
+}
+export const isCustomCycle = (cycle) => !!cycle && !CYCLE_MONTHS[cycle] && cycleMonths(cycle) != null;
+export function cycleLabel(cycle) {
+  return isCustomCycle(cycle) ? monthsWords(cycleMonths(cycle)) : cycle || "—";
+}
+
+// ---- invoices in another currency (decision Dec 31 2026) ----
+// A ROW lab bills in USD, but some invoices are printed in £ or €. The amounts are typed as printed and converted to USD at
+// the ECB rate of the invoice date (lib/fx.js fetchRateOn), then locked: the invoice keeps both. A future-dated invoice
+// gets the latest rate, marked estimated, until its date arrives.
+export const INVOICE_CURRENCIES = [
+  { code: "USD", symbol: "$", label: "USD ($)" },
+  { code: "GBP", symbol: "£", label: "GBP (£)" },
+  { code: "EUR", symbol: "€", label: "EUR (€)" },
+];
+export const currencySymbol = (code) => INVOICE_CURRENCIES.find((c) => c.code === code)?.symbol || "$";
+export const convertAt = (amount, rate) => (amount == null || amount === "" || !rate ? null : Math.round(Number(amount) * rate * 100) / 100);
+
 // What a recurring invoice is worth per month (2 decimals). ProRata → null.
 export function monthlyEquivalent(type, subTotal) {
   const m = invoiceMonths(type);
@@ -42,7 +91,10 @@ export function coveredUntil(type, invoiceDate) {
 }
 // The lab's billing cycle (Lab Details → Payment Cycle) → the matching recurring invoice type.
 export function invoiceTypeForCycle(paymentCycle) {
-  return { Monthly: "Monthly", Quarterly: "Quarterly", "Half Yearly": "HalfYearly", Annual: "Annual" }[paymentCycle] || "Monthly";
+  const named = { Monthly: "Monthly", Quarterly: "Quarterly", "Half Yearly": "HalfYearly", Annual: "Annual", "2 Years": "Years2", "3 Years": "Years3", "4 Years": "Years4", "5 Years": "Years5" }[paymentCycle];
+  if (named) return named;
+  const m = cycleMonths(paymentCycle);
+  return m ? customType(m) : "Monthly";
 }
 
 export function invoiceBalance(inv) {

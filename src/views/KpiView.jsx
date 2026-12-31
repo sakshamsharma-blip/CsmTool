@@ -4,7 +4,7 @@ import { useSessionState } from "../lib/useSessionState";
 import { useKpiData } from "../lib/useKpiData";
 import { useChartTooltip } from "../lib/useChartTooltip";
 import { useScopedCsm } from "../lib/useScopedCsm";
-import { clientGroups, countedLabs, isOutOfBook } from "../lib/labRollup";
+import { clientGroups, countedLabs, isOutOfBook, liveGroups } from "../lib/labRollup";
 import { filterLabsByLabType, LAB_TYPES } from "../lib/labs";
 import { KPI_DEFS, computeKpis, scoreKpis, targetFor, saveKpiSettings } from "../lib/kpi";
 import { GRANULARITIES, periodsFor, periodContaining, previousPeriod, isFuture } from "../lib/periods";
@@ -24,7 +24,7 @@ const avg = (vals) => { const v = vals.filter((x) => x != null); return v.length
 const LINE = "var(--stg-plan-2)";
 // Churned / Transferred labs are out of the CS book (decision Dec 28 2026): a client group keeps only its live labs, and a
 // client with none left is dropped. Only Retention and Collection still read the full groups (see measure()).
-const liveOnly = (groups) => groups.map((g) => ({ ...g, labs: g.labs.filter((l) => !isOutOfBook(l)) })).filter((g) => g.labs.length);
+const liveOnly = liveGroups;
 
 export default function KpiView({ labs: allLabs, modules, plans, viewer, idByName, onOpenLab, showToast }) {
   const { isHead, teamNames } = useScopedCsm(viewer, "kpi");

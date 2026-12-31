@@ -11,9 +11,9 @@ import { todayISO } from "../lib/dates";
 import { downloadCsv } from "../lib/analyticsFormat";
 import { fmtCompactMoney } from "../lib/analyticsFormat";
 import { computeLabRollup, flattenRollup, clientGroups } from "../lib/labRollup";
-import { fetchAllExpansionOpportunities, addExpansionOpportunity, updateExpansionOpportunity, EXPANSION_STATUSES, revenueOn } from "../lib/expansion";
+import { fetchAllExpansionOpportunities, addExpansionOpportunity, updateExpansionOpportunity, deleteExpansionOpportunity, EXPANSION_STATUSES, revenueOn } from "../lib/expansion";
 import { buildExpansionItems } from "../lib/expansionItems";
-import { fetchFeatureDetails, saveFeatureDetails, applyPitchStageChange } from "../lib/pitch";
+import { fetchFeatureDetails, saveFeatureDetails, applyPitchStageChange, deleteFeaturePurchase } from "../lib/pitch";
 import { filterLabsByLabType } from "../lib/labs";
 import { fetchAllPurchases, addPurchaseCharges, updatePurchaseCharge } from "../lib/purchases";
 import { useScopedCsm } from "../lib/useScopedCsm";
@@ -149,6 +149,31 @@ export default function ExpansionView({ labs: allLabs, modules, plans, viewer, i
     finally { setSaving(false); }
   }
 
+  // Delete (Dec 31 2026): a Manual deal (its CSM or a Lead / Admin), or a feature purchase (Lead / Admin only).
+  async function deleteRow(reason) {
+    const { row } = drawer;
+    const lab = labsById[row.labId];
+    const csmId = idByName?.[viewer.myName] || idByName?.[lab?.csm];
+    setSaving(true);
+    try {
+      if (row.kind === "Feature") {
+        const res = await deleteFeaturePurchase({
+          purchaseId: row.purchaseId, labId: row.labId, moduleKey: row.moduleKey, paramName: row.paramName, label: row.title,
+          currentStage: row.item?.r?.pitch || null, existingParamState: row.item?.r?.state, comment: reason, csmId, region: lab?.region,
+          monthly: row.monthly, isTrial: row.isTrial,
+        });
+        showToast(`Purchase deleted${res.backToTrial ? " — the feature is back at Trial" : ""}.`);
+      } else {
+        const deal = items.find((i) => i.id === row.dealId);
+        await deleteExpansionOpportunity(deal, lab?.name, reason, csmId);
+        showToast("Deal deleted.");
+      }
+      setDrawer(null);
+      await refresh();
+    } catch (err) { showToast(`⚠ ${err.message}`); }
+    finally { setSaving(false); }
+  }
+
   async function confirmStage({ comment, amount, isTrial, due, reason }) {
     const { target, from, to, lab } = pending;
     try {
@@ -244,7 +269,8 @@ export default function ExpansionView({ labs: allLabs, modules, plans, viewer, i
       {drawer && (
         <ExpansionDrawer key={drawer.row?.id || "new"} row={drawer.row || null} deal={drawer.row?.dealId ? items.find((i) => i.id === drawer.row.dealId) : null}
           labOptions={labOptions.filter((l) => flatIds.has(l.id))} labsById={labsById} modules={modules} saving={saving}
-          onClose={() => setDrawer(null)} onSaveManual={saveManual} onSaveFeature={saveFeature} />
+          onClose={() => setDrawer(null)} onSaveManual={saveManual} onSaveFeature={saveFeature}
+          onDelete={deleteRow} canDeleteDeal canDeletePurchase={!!viewer.isHead} />
       )}
       {pending && <PitchStageModal target={pending.target} fromStatus={pending.from} toStatus={pending.to} onClose={() => setPending(null)} onConfirm={confirmStage} />}
     </div>

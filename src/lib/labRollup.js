@@ -32,6 +32,8 @@ export const isChurnedLab = (l) => l?.status === "Churned";
 export const isTransferredLab = (l) => l?.status === "Transferred";
 export const isOutOfBook = (l) => isChurnedLab(l) || isTransferredLab(l);
 export const countedLabs = (labs) => labs.filter((l) => !isOutOfBook(l));
+// clientGroups without churned / transferred labs; a client left with no lab drops out (KPI, Adoption / Expansion pages).
+export const liveGroups = (groups) => groups.map((g) => ({ ...g, labs: g.labs.filter((l) => !isOutOfBook(l)) })).filter((g) => g.labs.length);
 // Counts for rollup rows: parents = clients not churned, children = child labs not churned (a churned parent's live child
 // still counts as a lab).
 export function labCounts(rows) {

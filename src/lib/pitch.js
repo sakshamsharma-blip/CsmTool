@@ -1,5 +1,5 @@
 import { supabase } from "../supabaseClient";
-import { markParamIncluded, markModuleInScope, recordParamChange, normalizePitch, STATUS_ACTIVE, PURCHASED_START_STATUS } from "./adoption";
+import { markParamIncluded, unmarkParamIncluded, markModuleInScope, recordParamChange, normalizePitch, STATUS_ACTIVE, PURCHASED_START_STATUS } from "./adoption";
 import { recordPurchase, fetchActivePurchase, markPurchaseLost } from "./purchases";
 import { logActivity } from "./activity";
 import { logLostAfterPurchase } from "./churn";
@@ -246,4 +246,32 @@ export async function applyPitchStageChange(target, { from, to, comment, amount,
     await syncItemTask({ ...item, source: "Expansion", stage: to, active: PITCH_ACTIVE_STATUSES.includes(to), due }).catch((err) => console.error(err));
   }
   return { newMrr: null, message: `${target.label}: ${from} → ${to}.` };
+}
+
+// Deletes a feature purchase from Expansion → Deals & Purchases (decision Dec 31 2026; a CSM Lead / Admin only — the screen
+// offers it to them alone). The purchase record and its charge go (so Expansion MRR drops), and a feature still at Purchased
+// goes back to Trial: off the In-plan list, its Adoption task closed and an Expansion task at Trial. The comment is required
+// and kept in the parameter's history and Lab History. A feature already lost only loses the record.
+export async function deleteFeaturePurchase({ purchaseId, labId, moduleKey, paramName, label, currentStage, existingParamState, comment, csmId, region, monthly, isTrial }) {
+  const { data, error } = await supabase.from("feature_purchases").delete().eq("id", purchaseId).select("id");
+  if (error) throw error;
+  if (!data || !data.length) throw new Error("The purchase wasn't deleted — you may not have access to this lab.");
+  const trimmed = (comment || "").trim();
+  const backToTrial = !!paramName && currentStage === "Purchased";
+  if (backToTrial) {
+    await upsertPitchStatus(labId, moduleKey, paramName, "Trial");
+    await unmarkParamIncluded(labId, moduleKey, paramName, existingParamState);
+    await recordParamChange(labId, moduleKey, paramName, "Stage: Purchased → Trial", `Purchase deleted — ${trimmed}`, csmId).catch((err) => console.error(err));
+    const item = { labId, moduleKey, paramName, actorId: csmId };
+    await syncItemTask({ ...item, source: "Adoption", stage: "Purchase deleted", active: false }).catch((err) => console.error(err));
+    await syncItemTask({ ...item, source: "Expansion", stage: "Trial", active: true }).catch((err) => console.error(err));
+  }
+  const sym = region === "ROW" ? "$" : "₹";
+  await logActivity(labId, {
+    kind: "Expansion Update",
+    title: "Feature purchase deleted",
+    meta: `${label || paramName || "Feature"}${isTrial ? " (trial)" : monthly ? ` — ${sym}${Number(monthly).toLocaleString("en-IN")}/mo` : ""}${backToTrial ? " · back to Trial" : ""} — ${trimmed}`,
+    csmId, source: "checkin",
+  }).catch((err) => console.error(err));
+  return { backToTrial };
 }

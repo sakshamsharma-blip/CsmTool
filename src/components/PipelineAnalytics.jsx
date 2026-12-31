@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useSessionState } from "../lib/useSessionState";
 import { useChartTooltip } from "../lib/useChartTooltip";
 import { useScopedCsm } from "../lib/useScopedCsm";
-import { clientGroups, isOutOfBook, countedLabs } from "../lib/labRollup";
+import { clientGroups, isOutOfBook, countedLabs, liveGroups } from "../lib/labRollup";
 import { filterLabsByLabType } from "../lib/labs";
 import { labSelectOptions } from "../lib/selectOptions";
 import { GRANULARITIES, periodsFor, periodContaining, previousPeriod, isFuture } from "../lib/periods";
@@ -51,7 +51,8 @@ export default function PipelineAnalytics({ pipeline, page, labs: allLabs, viewe
   const target = targetFor(settings, kpiKey, scopeCsm ? idByName?.[scopeCsm] : null);
 
   const labs = useMemo(() => filterLabsByLabType(allLabs, labType), [allLabs, labType]);
-  const allGroups = useMemo(() => clientGroups(labs, scopeCsm), [labs, scopeCsm]);
+  // Churned / Transferred labs are left out of every score and list here, as in KPI (decision Dec 31 2026).
+  const allGroups = useMemo(() => liveGroups(clientGroups(labs, scopeCsm)), [labs, scopeCsm]);
   const groups = fClient ? allGroups.filter((g) => g.id === fClient) : allGroups;
 
   // Periods: the chosen year's, leaving out those not started yet. The tiles compare B (latest by default) with A.
@@ -112,7 +113,7 @@ export default function PipelineAnalytics({ pipeline, page, labs: allLabs, viewe
   const csmRows = useMemo(() => {
     if (!teamAll) return [];
     return teamNames.map((name) => {
-      const gs = clientGroups(labs, name);
+      const gs = liveGroups(clientGroups(labs, name));
       return { name, id: idByName?.[name], groups: gs, labs: gs.flatMap((g) => g.labs), clients: gs.filter((g) => !isOutOfBook(g.top)).length };
     }).filter((c) => c.clients > 0);
   }, [teamAll, teamNames, labs, idByName]);

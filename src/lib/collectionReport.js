@@ -103,7 +103,9 @@ export function buildClientRow(client, invoices, year, currentMonth) {
   });
   const tats = yearInv.map(tatDays).filter((d) => d != null);
   const avgTat = tats.length ? tats.reduce((a, b) => a + b, 0) / tats.length : null;
-  const creditDays = client.creditDays ?? null;
+  // Labs carry credit days as text ("30"); as text, averaging them joined the strings ("30" + "15" …) into a huge number.
+  const cd = client.creditDays === "" || client.creditDays == null ? NaN : Number(client.creditDays);
+  const creditDays = Number.isFinite(cd) ? cd : null;
 
   // The client's status today: from its oldest unpaid invoice (any year), as on the Follow-ups list.
   const openInv = mine.filter((iv) => invoiceBalance(iv) > 0);

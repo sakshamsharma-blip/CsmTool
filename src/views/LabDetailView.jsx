@@ -11,9 +11,11 @@ import {
 } from "../lib/collections";
 import {
   fetchInvoicesForLab, saveInvoice, updateInvoiceCollected, updateInvoice, deleteInvoice,
-  INVOICE_TYPES, isRecurringInvoice, invoiceTypeLabel, monthlyEquivalent, coveredUntil, invoiceTypeForCycle,
-  invoiceBalance, invoiceStatusLabel,
+  isRecurringInvoice, invoiceTypeLabel, monthlyEquivalent, coveredUntil, invoiceTypeForCycle,
+  invoiceBalance, invoiceStatusLabel, repriceEstimatedInvoices, INVOICE_CURRENCIES, currencySymbol, convertAt, cycleLabel,
 } from "../lib/invoices";
+import { InvoiceTypeSelect, PaymentCycleSelect } from "../components/PeriodSelect";
+import { fetchRateOn } from "../lib/fx";
 import { RAISE_INVOICE_KEY } from "../lib/collectionReport";
 import { LAB_TYPES, updateLabStatus, updateLabTestimonial, updateLabDetails, updateLabBillingMode, updateLabMRR, fetchMrrHistory } from "../lib/labs";
 import { HEALTH_STATUSES, isHealthyStatus, logLabPulse } from "../lib/pulse";
@@ -121,7 +123,10 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadStage, setUploadStage] = useState("pick"); // "pick" | "extracting" | "confirm"
   const [uploadFile, setUploadFile] = useState(null);
-  const [uploadForm, setUploadForm] = useState(null); // { invoiceNumber, invoiceDate, invoiceType, subTotal, total, extractedOk }
+  const [uploadForm, setUploadForm] = useState(null); // { invoiceNumber, invoiceDate, invoiceType, subTotal, total, extractedOk, currency }
+  // £ / € invoices (Dec 31 2026): the ECB rate for the form's currency on its invoice date — { rate, date, estimated } or
+  // { loading } / { error }. Amounts in the form are as printed; they're converted to USD at this rate on save.
+  const [uploadFx, setUploadFx] = useState(null);
   const [uploadError, setUploadError] = useState("");
   const [savingInvoice, setSavingInvoice] = useState(false);
 
@@ -164,6 +169,8 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
   const [editCreditDays, setEditCreditDays] = useState(lab.creditDays || "30");
   const [editYearlyVisits, setEditYearlyVisits] = useState(lab.yearlyVisitsRequired != null ? String(lab.yearlyVisitsRequired) : "");
   const [editRemarks, setEditRemarks] = useState(lab.remarks || "");
+  // A child lab's parent: its breadcrumb and Back button lead there (Dec 31 2026).
+  const parentLab = lab.parent ? labs.find((l) => l.id === lab.parent) || null : null;
   const [editMrr, setEditMrr] = useState(String(lab.mrr ?? ""));
   const [savingDetails, setSavingDetails] = useState(false);
   const [savingBillingMode, setSavingBillingMode] = useState(false);
@@ -432,7 +439,8 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     setLoadingInvoices(true);
     setInvoicesError(null);
     try {
-      setInvoices(await fetchInvoicesForLab(lab.id));
+      // A £ / € invoice priced at an estimated rate gets its own day's rate once that day has come.
+      setInvoices(await repriceEstimatedInvoices(await fetchInvoicesForLab(lab.id), todayISO()));
     } catch (err) {
       setInvoicesError(err.message || "Failed to load invoices.");
     } finally {
@@ -452,28 +460,43 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     if (!pre || pre.labId !== lab.id) return;
     try { sessionStorage.removeItem(RAISE_INVOICE_KEY); } catch { /* storage unavailable */ }
     setUploadFile(null); setUploadError("");
-    setUploadForm({ invoiceNumber: "", invoiceDate: pre.invoiceDate || "", invoiceType: pre.invoiceType || invoiceTypeForCycle(lab.paymentCycle), subTotal: pre.subTotal ?? null, total: pre.total ?? null, extractedOk: true });
+    setUploadForm({ invoiceNumber: "", invoiceDate: pre.invoiceDate || "", invoiceType: pre.invoiceType || invoiceTypeForCycle(lab.paymentCycle), subTotal: pre.subTotal ?? null, total: pre.total ?? null, extractedOk: true, currency: pre.currency || "USD" });
     setUploadStage("confirm"); setUploadOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, lab.id]);
 
+  const formCurrency = uploadForm?.currency && uploadForm.currency !== "USD" && lab.region === "ROW" ? uploadForm.currency : null;
+  const formDate = uploadForm?.invoiceDate || "";
+  useEffect(() => {
+    if (!formCurrency) { setUploadFx(null); return undefined; }
+    let cancelled = false;
+    setUploadFx({ loading: true });
+    fetchRateOn(formCurrency, "USD", formDate, todayISO())
+      .then((r) => { if (!cancelled) setUploadFx(r); })
+      .catch((err) => { if (!cancelled) setUploadFx({ error: err.message }); });
+    return () => { cancelled = true; };
+  }, [formCurrency, formDate]);
+
   async function handleUpdateInvoiceCollected(inv, overrideAmount) {
-    const val = overrideAmount != null ? overrideAmount : parseFloat(invManualInputs[inv.id]);
-    if (!Number.isFinite(val) || val < 0) { showToast("Enter a valid amount."); return; }
+    // A £ / € invoice's payment is typed in its own currency and converted at the invoice's locked rate.
+    const typedVal = overrideAmount != null ? overrideAmount : parseFloat(invManualInputs[inv.id]);
+    if (!Number.isFinite(typedVal) || typedVal < 0) { showToast("Enter a valid amount."); return; }
+    const fxInv = inv.origCurrency && inv.fxRate;
+    const val = fxInv ? (typedVal >= inv.origTotal ? inv.total : convertAt(typedVal, inv.fxRate)) : typedVal;
     // Blank date with a changed amount = paid today. No payment left = no settlement date.
     const typed = invSettleInputs[inv.id] ?? inv.settlementDate ?? "";
     const settlementDate = val === 0 ? null : typed || (val !== inv.collectedManual ? todayISO() : null);
     if (settlementDate && settlementDate > todayISO()) { showToast("Settlement date can't be in the future."); return; }
     try {
-      const status = await updateInvoiceCollected(inv.id, val, inv.total, lab.id, idByName?.[lab.csm], inv.invoiceNumber, lab.region, settlementDate);
-      setInvManualInputs((m) => ({ ...m, [inv.id]: String(val) }));
+      const status = await updateInvoiceCollected(inv.id, val, inv.total, lab.id, idByName?.[lab.csm], inv.invoiceNumber, lab.region, settlementDate, fxInv ? typedVal : null);
+      setInvManualInputs((m) => ({ ...m, [inv.id]: String(typedVal) }));
       setInvSettleInputs((m) => { const next = { ...m }; delete next[inv.id]; return next; }); // show what was saved
       await loadInvoices();
       showToast(status === "Collected" ? "Invoice marked fully collected." : "Payment logged.");
     } catch (err) { showToast(`⚠ ${err.message}`); }
   }
   function handleMarkInvoiceFullyCollected(inv) {
-    handleUpdateInvoiceCollected(inv, inv.total);
+    handleUpdateInvoiceCollected(inv, inv.origCurrency && inv.fxRate ? inv.origTotal : inv.total);
   }
 
   function openUploadInvoice() {
@@ -495,7 +518,8 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
       const extracted = await extractInvoiceFromFile(file);
       // If the PDF didn't clearly say the billing period, start from the lab's Payment Cycle (Monthly / Quarterly /
       // Half Yearly / Annual) — the CSM can still change it before saving.
-      setUploadForm(extracted.typeDetected ? extracted : { ...extracted, invoiceType: invoiceTypeForCycle(lab.paymentCycle) });
+      const currency = lab.region === "ROW" && ["GBP", "EUR"].includes(extracted.currency) ? extracted.currency : "USD";
+      setUploadForm(extracted.typeDetected ? { ...extracted, currency } : { ...extracted, currency, invoiceType: invoiceTypeForCycle(lab.paymentCycle) });
       setUploadStage("confirm");
       if (!extracted.extractedOk) showToast("Couldn't auto-read every field — see the note in the form.");
     } catch (err) {
@@ -526,12 +550,19 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     if (collected > 0 && !f.settlementDate) { setUploadError("Add the settlement date for the amount collected."); return; }
     if (!collected && f.settlementDate) { setUploadError("Add the amount collected for this settlement date."); return; }
     if (f.settlementDate && f.settlementDate > todayISO()) { setUploadError("Settlement date can't be in the future."); return; }
+    // £ / €: typed as printed, saved in USD at the invoice date's rate (the printed amounts are kept too).
+    let amounts = { subTotal: f.subTotal, total: f.total, collected }, fx = null;
+    if (formCurrency) {
+      if (!uploadFx?.rate) { setUploadError(uploadFx?.error || "Waiting for the exchange rate — try again in a moment."); return; }
+      fx = { currency: formCurrency, rate: uploadFx.rate, date: uploadFx.date, estimated: uploadFx.estimated, subTotal: f.subTotal, total: f.total, collected };
+      amounts = { subTotal: convertAt(f.subTotal, fx.rate), total: convertAt(f.total, fx.rate), collected: convertAt(collected, fx.rate) || 0 };
+    }
     setSavingInvoice(true);
     try {
       await saveInvoice({
         lab, invoiceNumber: f.invoiceNumber.trim(), invoiceType: f.invoiceType, invoiceDate: f.invoiceDate,
-        subTotal: f.subTotal, total: f.total, extractedOk: f.extractedOk, sourceFilename: uploadFile?.name,
-        csmId: idByName?.[lab.csm], collected, settlementDate: f.settlementDate || null,
+        subTotal: amounts.subTotal, total: amounts.total, extractedOk: f.extractedOk, sourceFilename: uploadFile?.name,
+        csmId: idByName?.[lab.csm], collected: amounts.collected, settlementDate: f.settlementDate || null, fx,
       });
       setUploadOpen(false);
       await loadInvoices();
@@ -547,7 +578,9 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
 
   // ---- edit / delete an invoice (never touches MRR — decision Dec 4 2026) ----
   function openEditInvoice(inv) {
-    setEditInv({ ...inv, f: { invoiceNumber: inv.invoiceNumber, invoiceType: inv.invoiceType, invoiceDate: inv.invoiceDate, subTotal: String(inv.subTotal), total: String(inv.total), settlementDate: inv.settlementDate || "" } });
+    // A £ / € invoice is edited in its printed currency and re-converted on save.
+    const fx = inv.origCurrency;
+    setEditInv({ ...inv, f: { invoiceNumber: inv.invoiceNumber, invoiceType: inv.invoiceType, invoiceDate: inv.invoiceDate, subTotal: String(fx ? inv.origSubTotal : inv.subTotal), total: String(fx ? inv.origTotal : inv.total), settlementDate: inv.settlementDate || "" } });
   }
   async function handleSaveInvoiceEdit() {
     const f = editInv.f;
@@ -558,7 +591,17 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     if (f.settlementDate && f.settlementDate > todayISO()) { showToast("Settlement date can't be in the future."); return; }
     setSavingEdit(true);
     try {
-      await updateInvoice(editInv, { invoiceNumber: f.invoiceNumber.trim(), invoiceType: f.invoiceType, invoiceDate: f.invoiceDate, subTotal, total, settlementDate: f.settlementDate || null }, lab, idByName?.[lab.csm]);
+      let amounts = { subTotal, total }, fx;
+      if (editInv.origCurrency) {
+        // Same date = same locked rate; a new date = that day's rate.
+        const r = f.invoiceDate === editInv.invoiceDate && editInv.fxRate
+          ? { rate: editInv.fxRate, date: editInv.fxDate, estimated: editInv.fxEstimated }
+          : await fetchRateOn(editInv.origCurrency, "USD", f.invoiceDate, todayISO());
+        const origCollected = editInv.origCollected || 0;
+        fx = { currency: editInv.origCurrency, rate: r.rate, date: r.date, estimated: r.estimated, subTotal, total, collected: origCollected };
+        amounts = { subTotal: convertAt(subTotal, r.rate), total: convertAt(total, r.rate), collected: origCollected >= total ? convertAt(total, r.rate) : convertAt(origCollected, r.rate) || 0 };
+      }
+      await updateInvoice(editInv, { invoiceNumber: f.invoiceNumber.trim(), invoiceType: f.invoiceType, invoiceDate: f.invoiceDate, ...amounts, settlementDate: f.settlementDate || null, fx }, lab, idByName?.[lab.csm]);
       setEditInv(null);
       await loadInvoices();
       showToast("Invoice updated.");
@@ -645,7 +688,6 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
   //  - Child of a Consolidated parent: kept for reference; only the parent's MRR counts toward the group.
   const mrrNote = (() => {
     if (lab.type === "Child") {
-      const parentLab = labs.find((l) => l.id === lab.parent);
       if (parentLab?.billingMode === "Consolidated") {
         return `${parentLab.name} bills Consolidated, so only its own MRR counts toward the group total — this child's MRR is kept for reference.`;
       }
@@ -868,8 +910,11 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
     try {
       const patch = {
         name: trimmedName, labCode: trimmedLabCode, labType: editLabType || null, city: editCity, state: editState, country: editCountry, region: editRegion,
-        billingType: editBillingType, paymentCycle: editPaymentCycle, creditDays: editCreditDays, remarks: editRemarks,
+        billingType: editBillingType, paymentCycle: editPaymentCycle, remarks: editRemarks,
         yearlyVisitsRequired: editYearlyVisits === "" ? null : parseInt(editYearlyVisits, 10),
+        // Credit Days are set when the lab is added; after that only a CSM Lead / Manager / Admin changes them (Dec 31 2026,
+        // also enforced by the database). A CSM's save leaves them out entirely.
+        ...(viewer.isHead ? { creditDays: editCreditDays } : {}),
       };
       await updateLabDetails(lab.id, patch);
       onPatchLab?.(lab.id, patch);
@@ -940,7 +985,9 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
   return (
     <div>
       <div className="crumb">
-        <a onClick={() => guardedNav(onBack)}>Customer Master &gt; Total Labs</a> &gt; <span>{lab.name}</span>
+        <a onClick={() => guardedNav(onBack)}>Customer Master &gt; Total Labs</a> &gt;{" "}
+        {parentLab && <><a onClick={() => guardedNav(() => onOpenLab(parentLab.id))}>{parentLab.name}</a> &gt;{" "}</>}
+        <span>{lab.name}</span>
       </div>
 
       {pendingChurn && (
@@ -1000,7 +1047,10 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
           {SUPABASE_CONFIGURED && onLogCheckin && (
             <button className="btn btn-primary" onClick={() => guardedNav(onLogCheckin)}>+ Log Check-in</button>
           )}
-          <button className="btn btn-ghost" onClick={() => guardedNav(onBack)}>&larr; Back to Total Labs</button>
+          {/* A child lab goes back to its parent (Dec 31 2026); a parent to the lab list. */}
+          {parentLab
+            ? <button className="btn btn-ghost" onClick={() => guardedNav(() => onOpenLab(parentLab.id))} title={`Back to ${parentLab.name}`}>&larr; Back to Main Lab</button>
+            : <button className="btn btn-ghost" onClick={() => guardedNav(onBack)}>&larr; Back to Total Labs</button>}
         </div>
       </div>
 
@@ -1109,11 +1159,18 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
                 ))}
                 {row("Client Segment", `${seg.code} — ${SEG_NAME[seg.code]}`)}
                 {row("Credit Days", lab.creditDays || "30",
-                  <input
-                    type="number" min="0" step="1" inputMode="numeric" value={editCreditDays}
-                    onChange={(e) => setEditCreditDays(e.target.value.replace(/[^0-9]/g, ""))}
-                    placeholder="e.g. 30" style={inputStyle}
-                  />
+                  viewer.isHead ? (
+                    <input
+                      type="number" min="0" step="1" inputMode="numeric" value={editCreditDays}
+                      onChange={(e) => setEditCreditDays(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="e.g. 30" style={inputStyle}
+                    />
+                  ) : (
+                    <div>
+                      <input value={lab.creditDays || "30"} disabled style={{ ...inputStyle, opacity: 0.65, cursor: "not-allowed" }} aria-label="Credit Days (locked)" />
+                      <div className="hint" style={{ marginTop: 4 }}>🔒 Only a CSM Lead or Admin can change Credit Days.</div>
+                    </div>
+                  )
                 )}
                 {row("Yearly Visits Required", lab.yearlyVisitsRequired != null ? lab.yearlyVisitsRequired : "—",
                   <input
@@ -1127,10 +1184,8 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
                     <option>Fixed</option><option>Variable</option>
                   </select>
                 )}
-                {row("Payment Cycle", lab.paymentCycle || "Monthly",
-                  <select value={editPaymentCycle} onChange={(e) => setEditPaymentCycle(e.target.value)} style={inputStyle}>
-                    <option>Monthly</option><option>Quarterly</option><option>Half Yearly</option><option>Annual</option>
-                  </select>
+                {row("Payment Cycle", cycleLabel(lab.paymentCycle || "Monthly"),
+                  <div><PaymentCycleSelect value={editPaymentCycle} onChange={setEditPaymentCycle} style={inputStyle} /></div>
                 )}
                 {row("Current MRR", fmtMoney(effectiveMRR(lab), lab.region),
                   <div>
@@ -1250,15 +1305,14 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
         {editInv && (() => {
           const fs = { width: "100%", border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px", fontSize: 13, fontFamily: "inherit" };
           const setF = (k, v) => setEditInv((e) => ({ ...e, f: { ...e.f, [k]: v } }));
-          const sym = nativeCurrency(lab.region) === "USD" ? "$" : "₹";
+          const sym = editInv.origCurrency ? currencySymbol(editInv.origCurrency) : nativeCurrency(lab.region) === "USD" ? "$" : "₹";
           return (
             <>
+              {editInv.origCurrency && <div className="fx-line" style={{ marginBottom: 10 }}>Printed in {editInv.origCurrency}: amounts are in {sym}, converted to $ at {editInv.fxRate} ({editInv.fxDate}). Changing the invoice date uses that day's rate.</div>}
               <div className="tmpl-field" style={{ marginBottom: 10 }}><label>Invoice Number</label><input style={fs} value={editInv.f.invoiceNumber} onChange={(e) => setF("invoiceNumber", e.target.value)} /></div>
               <div style={{ display: "flex", gap: 10, marginBottom: 10 }}>
                 <div className="tmpl-field" style={{ flex: 1 }}><label>Type</label>
-                  <select style={fs} value={editInv.f.invoiceType} onChange={(e) => setF("invoiceType", e.target.value)}>
-                    {INVOICE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select>
+                  <InvoiceTypeSelect style={fs} value={editInv.f.invoiceType} onChange={(v) => setF("invoiceType", v)} />
                 </div>
                 <div className="tmpl-field" style={{ flex: 1 }}><label>Invoice Date</label><input type="date" style={fs} value={editInv.f.invoiceDate} onChange={(e) => setF("invoiceDate", e.target.value)} /></div>
               </div>
@@ -1554,11 +1608,16 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
                       </td>
                       <td style={{ fontSize: 11.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}>{new Date(inv.dueDate + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "2-digit" })}</td>
                       <td className="mrr-cell">{fmtMoney(inv.subTotal, lab.region)}</td>
-                      <td className="mrr-cell">{fmtMoney(inv.total, lab.region)}</td>
+                      <td className="mrr-cell">{fmtMoney(inv.total, lab.region)}
+                        {inv.origCurrency && <small style={{ display: "block", color: inv.fxEstimated ? "var(--coll-today)" : "var(--text-faint)", fontWeight: 400 }}
+                          title={inv.fxEstimated ? "Estimated rate — re-priced at the invoice date's rate once that day comes" : `Converted at the ECB rate of ${inv.fxDate}, locked`}>
+                          {currencySymbol(inv.origCurrency)}{inv.origTotal?.toLocaleString("en-IN")} @ {inv.fxRate}{inv.fxEstimated ? " (est.)" : ""}</small>}
+                      </td>
                       <td>
                         <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                           <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                            <input type="number" placeholder={bal > 0 ? String(inv.collectedManual || "") : undefined} value={invManualInputs[inv.id] ?? (inv.collectedManual || "")}
+                            {inv.origCurrency && <span style={{ fontSize: 11, color: "var(--text-faint)" }}>{currencySymbol(inv.origCurrency)}</span>}
+                            <input type="number" placeholder={bal > 0 ? String((inv.origCurrency ? inv.origCollected : inv.collectedManual) || "") : undefined} value={invManualInputs[inv.id] ?? ((inv.origCurrency ? inv.origCollected : inv.collectedManual) || "")}
                               onChange={(e) => setInvManualInputs((m) => ({ ...m, [inv.id]: e.target.value }))}
                               style={{ width: 84, border: "1px solid var(--border)", borderRadius: 6, padding: "4px 6px", fontSize: 11.5 }} />
                             <button className="mark-purchased" onClick={() => handleUpdateInvoiceCollected(inv)}>Update</button>
@@ -1571,7 +1630,7 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
                           </label>
                           {bal > 0 && (
                             <span style={{ fontSize: 10.5, color: "var(--text-faint)" }}>
-                              Owed exactly {inv.total} — <button type="button" onClick={() => handleMarkInvoiceFullyCollected(inv)}
+                              Owed exactly {inv.origCurrency ? `${currencySymbol(inv.origCurrency)}${inv.origTotal}` : inv.total} — <button type="button" onClick={() => handleMarkInvoiceFullyCollected(inv)}
                                 style={{ border: "none", background: "none", padding: 0, font: "inherit", color: "var(--accent, #2563eb)", cursor: "pointer", textDecoration: "underline" }}>
                                 Mark Fully Collected
                               </button>
@@ -1691,12 +1750,21 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
                     <div className="field"><label>Invoice Number</label>
                       <input value={uploadForm.invoiceNumber} onChange={(e) => setUploadForm((f) => ({ ...f, invoiceNumber: e.target.value }))} /></div>
                     <div className="field"><label>Invoice Type</label>
-                      <select value={uploadForm.invoiceType} onChange={(e) => setUploadForm((f) => ({ ...f, invoiceType: e.target.value }))}>
-                        {INVOICE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                      </select>
-                      <div className="hint">{lab.name}'s Payment Cycle: {lab.paymentCycle || "Monthly"}.</div>
+                      <InvoiceTypeSelect value={uploadForm.invoiceType} onChange={(v) => setUploadForm((f) => ({ ...f, invoiceType: v }))} />
+                      <div className="hint">{lab.name}'s Payment Cycle: {cycleLabel(lab.paymentCycle || "Monthly")}.</div>
                     </div>
                   </div>
+                  {lab.region === "ROW" && (
+                    <div className="frow">
+                      <div className="field"><label>Invoice Currency</label>
+                        <select value={uploadForm.currency || "USD"} onChange={(e) => setUploadForm((f) => ({ ...f, currency: e.target.value }))} aria-label="Invoice currency">
+                          {INVOICE_CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+                        </select>
+                        <div className="hint">The currency printed on the invoice. £ / € amounts are typed as printed and saved in $ at the rate of the invoice date.</div>
+                      </div>
+                      <div className="field" />
+                    </div>
+                  )}
                   <div className="frow">
                     <div className="field"><label>Invoice Date</label>
                       <input type="date" value={uploadForm.invoiceDate} onChange={(e) => setUploadForm((f) => ({ ...f, invoiceDate: e.target.value }))} /></div>
@@ -1706,19 +1774,22 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
                     </div>
                   </div>
                   <div className="frow">
-                    <div className="field"><label>Sub Total ({nativeCurrency(lab.region) === "USD" ? "$" : "₹"}) {isRecurringInvoice(uploadForm.invoiceType) && uploadForm.subTotal
-                      ? <span className="hint" style={{ fontWeight: 400 }}>— {fmtMoney(monthlyEquivalent(uploadForm.invoiceType, uploadForm.subTotal), lab.region)} a month, for reference</span>
+                    <div className="field"><label>Sub Total ({formCurrency ? currencySymbol(formCurrency) : nativeCurrency(lab.region) === "USD" ? "$" : "₹"}) {isRecurringInvoice(uploadForm.invoiceType) && uploadForm.subTotal
+                      ? <span className="hint" style={{ fontWeight: 400 }}>— {formCurrency
+                        ? `${currencySymbol(formCurrency)}${monthlyEquivalent(uploadForm.invoiceType, uploadForm.subTotal).toLocaleString("en-IN")}`
+                        : fmtMoney(monthlyEquivalent(uploadForm.invoiceType, uploadForm.subTotal), lab.region)} a month, for reference</span>
                       : null}</label>
                       <input type="number" min="0" value={uploadForm.subTotal ?? ""} onChange={(e) => setUploadForm((f) => ({ ...f, subTotal: e.target.value === "" ? null : parseFloat(e.target.value) }))} /></div>
-                    <div className="field"><label>Total, incl. tax ({nativeCurrency(lab.region) === "USD" ? "$" : "₹"})</label>
+                    <div className="field"><label>Total, incl. tax ({formCurrency ? currencySymbol(formCurrency) : nativeCurrency(lab.region) === "USD" ? "$" : "₹"})</label>
                       <input type="number" min="0" value={uploadForm.total ?? ""} onChange={(e) => setUploadForm((f) => ({ ...f, total: e.target.value === "" ? null : parseFloat(e.target.value) }))} /></div>
                   </div>
                   <div className="frow">
-                    <div className="field"><label>Amount Collected ({nativeCurrency(lab.region) === "USD" ? "$" : "₹"}) <span className="hint" style={{ fontWeight: 400 }}>— if already paid</span></label>
+                    <div className="field"><label>Amount Collected ({formCurrency ? currencySymbol(formCurrency) : nativeCurrency(lab.region) === "USD" ? "$" : "₹"}) <span className="hint" style={{ fontWeight: 400 }}>— if already paid</span></label>
                       <input type="number" min="0" value={uploadForm.collected ?? ""} onChange={(e) => setUploadForm((f) => ({ ...f, collected: e.target.value === "" ? null : parseFloat(e.target.value) }))} /></div>
                     <div className="field"><label>Settlement Date <span className="hint" style={{ fontWeight: 400 }}>— the day it was paid</span></label>
                       <input type="date" max={todayISO()} value={uploadForm.settlementDate || ""} onChange={(e) => setUploadForm((f) => ({ ...f, settlementDate: e.target.value }))} /></div>
                   </div>
+                  {formCurrency && <FxLine fx={uploadFx} currency={formCurrency} form={uploadForm} />}
                   {uploadError && <div style={{ color: "var(--bad)", fontSize: 12, marginTop: 8 }}>{uploadError}</div>}
                 </>
               )}
@@ -1936,7 +2007,10 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
               <ClearFilters active={!!(activityKind)} onClear={() => setActivityKind("")} />
             </div>
             <Paginated items={shownActivity}>{(pageRows) => (
-            <table className="activity-table">
+            <div className="table-scroll">
+            {/* Fixed column widths (Dec 31 2026): long details wrap inside their column, so Performed By always shows. */}
+            <table className="activity-table no-resize">
+              <colgroup><col style={{ width: 128 }} /><col style={{ width: 230 }} /><col /><col style={{ width: 150 }} /></colgroup>
               <thead><tr><th>Date &amp; Time</th><th>Activity</th><th>Details</th><th>Performed By</th></tr></thead>
               <tbody>
                 {pageRows.length === 0 ? (
@@ -1949,12 +2023,13 @@ export default function LabDetailView({ lab, labs, modules, plans, csmNames, vie
                       <td className="adate">{d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}<br />{d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</td>
                       <td><span className="aicon">{ACTIVITY_ICONS[e.kind] || "📝"}</span>{e.title}{visitId && <span style={{ marginLeft: 6, fontSize: 10.5, color: "var(--accent)", fontWeight: 700 }}>View →</span>}</td>
                       <td className="act-details-cell"><ActivityDetails entry={e} /></td>
-                      <td style={{ whiteSpace: "nowrap" }}>{nameById[e.csm_id] || "System"}</td>
+                      <td className="act-by">{nameById[e.csm_id] || "System"}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+            </div>
             )}</Paginated>
             </>
               );
@@ -1988,6 +2063,22 @@ function ActivityDetails({ entry }) {
     <div className="act-details">
       <div className={long && !open ? "act-clamp" : undefined}>{text}</div>
       {long && <button type="button" className="act-more" onClick={(ev) => { ev.stopPropagation(); setOpen((o) => !o); }}>{open ? "Show less" : "Show more"}</button>}
+    </div>
+  );
+}
+
+// The conversion line under a £ / € invoice form: what the typed amounts come to in USD, at which rate and for which day.
+function FxLine({ fx, currency, form }) {
+  const sym = currencySymbol(currency);
+  if (!fx || fx.loading) return <div className="fx-line">Getting the {currency} → USD rate{form.invoiceDate ? ` for ${form.invoiceDate}` : ""}…</div>;
+  if (fx.error) return <div className="fx-line fx-warn">{fx.error}</div>;
+  const usd = (n) => (n == null ? "—" : `$${convertAt(n, fx.rate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  return (
+    <div className={`fx-line${fx.estimated ? " fx-warn" : ""}`}>
+      {form.total != null ? <><b>{sym}{Number(form.total).toLocaleString("en-IN")} → {usd(form.total)}</b> total · </> : null}
+      {sym}1 = ${fx.rate} ({fx.estimated ? `latest rate, ${fx.date} — estimated until ${form.invoiceDate || "the invoice date"}, then re-priced at that day's rate` : `ECB rate of ${fx.date}`}).
+      {form.collected ? <> Collected {sym}{Number(form.collected).toLocaleString("en-IN")} → {usd(form.collected)}.</> : null}
+      {" "}Saved in $ and locked; the {sym} amounts are kept on the invoice.
     </div>
   );
 }

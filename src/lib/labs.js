@@ -174,9 +174,10 @@ export async function updateLabDetails(labId, { name, labCode, labType, city, st
     region,
     billing_type: billingType || null,
     payment_cycle: paymentCycle || null,
-    credit_days: creditDays !== "" && creditDays != null ? parseInt(creditDays, 10) : null,
     remarks: remarks || null,
   };
+  // Left out when not given (a plain CSM can't change Credit Days — Dec 31 2026, trigger labs_credit_days_lead_only).
+  if (creditDays !== undefined) patch.credit_days = creditDays !== "" && creditDays != null ? parseInt(creditDays, 10) : null;
   if (name !== undefined) patch.name = name;
   if (labCode !== undefined) patch.lab_code = labCode;
   if (labType !== undefined) patch.lab_type = labType || null;

@@ -93,3 +93,16 @@ export async function updateExpansionOpportunity(id, { labId, title, moduleKey, 
     csmId,
   }).catch((err) => console.error(err));
 }
+
+// Deletes a Manual deal (decision Dec 31 2026): the lab's CSM or a Lead / Admin (RLS). Logged to Lab History with the reason.
+export async function deleteExpansionOpportunity(deal, labName, comment, csmId) {
+  const { data, error } = await supabase.from("expansion_opportunities").delete().eq("id", deal.id).select("id");
+  if (error) throw error;
+  if (!data || !data.length) throw new Error("The deal wasn't deleted — you may not have access to this lab.");
+  logActivity(deal.labId, {
+    kind: "Expansion Opportunity Updated",
+    title: "Expansion deal deleted",
+    meta: `${deal.title || "Deal"}${labName ? ` for ${labName}` : ""} (${deal.status || "—"}) — ${(comment || "").trim()}`,
+    csmId,
+  }).catch((err) => console.error(err));
+}

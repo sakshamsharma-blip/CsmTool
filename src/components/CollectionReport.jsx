@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useSessionState } from "../lib/useSessionState";
 import { fmtINR, fmtUSD, toUSD, toINR, SEG_BANDS, segmentFor } from "../lib/format";
-import { invoiceTypeLabel } from "../lib/invoiceRules";
+import { invoiceTypeLabel, PAYMENT_CYCLES, cycleLabel, isCustomCycle } from "../lib/invoiceRules";
 import { AGING_COLORS } from "../lib/collectionStatus";
 import {
   REPORT_STATUSES, RAISE_STATUS, summarizeRows, performanceOf, standing, tatByMonth, tatVerdict, AGING_BUCKETS, invoiceState, dueWords,
@@ -16,7 +16,6 @@ const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Se
 const usdOf = (inr) => fmtUSD(toUSD(inr, "Domestic"));
 const fmtDate = (iso) => (iso ? new Date(iso.slice(0, 10) + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—");
 const fmtDays = (d) => (d == null ? "—" : `${d.toFixed(1)} d`);
-const PAYMENT_CYCLES = ["Monthly", "Quarterly", "Half Yearly", "Annual"];
 
 // USD big, INR in brackets under it, full amounts.
 export function Money({ inr, tone, align = "right" }) {
@@ -70,8 +69,10 @@ function MonthCell({ cell, onClick }) {
   if (cell.kind === "none") return <span className="cr-cell cr-none">—</span>;
   if (cell.kind === "covered") return <span className="cr-cell cr-covered" title={`Covered by the ${invoiceTypeLabel(cell.cover.invoiceType)} invoice dated ${fmtDate(cell.cover.invoiceDate)}`}>Covered<small>{cell.words}</small></span>;
   if (cell.kind === "raise") return <button type="button" className="cr-cell cr-raise" onClick={onClick} title="No invoice entered for this month — click to add it">To be raised<small>+ Add invoice</small></button>;
-  const cls = cell.kind === "paid" ? "cr-paid" : cell.kind === "part" ? "cr-part" : `cr-${cell.status.replace(/\s/g, "").toLowerCase()}`;
-  const second = cell.kind === "paid" ? "Paid" : cell.kind === "part" ? `Part · ${usdOf(cell.balanceINR)} due` : cell.words;
+  // A part-paid cell takes its due status's colour once it's late (Overdue / Critical) and says how late (Dec 31 2026).
+  const lateStatus = cell.status === "Overdue" || cell.status === "Critical" || cell.status === "Due today";
+  const cls = cell.kind === "paid" ? "cr-paid" : cell.kind === "part" && !lateStatus ? "cr-part" : `cr-${cell.status.replace(/\s/g, "").toLowerCase()}`;
+  const second = cell.kind === "paid" ? "Paid" : cell.kind === "part" ? `Part · ${usdOf(cell.balanceINR)} due${lateStatus ? ` · ${cell.words}` : ""}` : cell.words;
   return (
     <button type="button" className={`cr-cell ${cls}`} onClick={onClick}
       title={`${cell.invoices.length} invoice${cell.invoices.length === 1 ? "" : "s"} · ${usdOf(cell.amountINR)} (${fmtINR(cell.amountINR)})${cell.balanceINR ? ` · ${usdOf(cell.balanceINR)} (${fmtINR(cell.balanceINR)}) still due` : ""}${cell.kind === "part" ? ` · ${cell.words}` : ""}`}>
@@ -98,7 +99,7 @@ export function LabWiseTab({ rows, year, onOpenLab, onRaise, onReminder }) {
       if (needle && !`${r.lab.name} ${r.lab.labCode || ""}`.toLowerCase().includes(needle)) return false;
       if (fStatus === RAISE_STATUS ? r.toRaise === 0 : fStatus && r.status !== fStatus) return false;
       if (fTat) { const v = tatVerdict(r.avgTat, r.creditDays); if (fTat === "none" ? v != null : v !== fTat) return false; }
-      if (fCycle && r.lab.paymentCycle !== fCycle) return false;
+      if (fCycle && (fCycle === "Custom" ? !isCustomCycle(r.lab.paymentCycle) : r.lab.paymentCycle !== fCycle)) return false;
       if (fSeg && segmentFor(toINR(r.lab.mrr || 0, r.lab.region))?.code !== fSeg) return false;
       return true;
     });
@@ -130,6 +131,7 @@ export function LabWiseTab({ rows, year, onOpenLab, onRaise, onReminder }) {
         <select value={fCycle} onChange={(e) => setFCycle(e.target.value)} aria-label="Payment cycle">
           <option value="">All payment cycles</option>
           {PAYMENT_CYCLES.map((c) => <option key={c} value={c}>{c}</option>)}
+          <option value="Custom">Custom</option>
         </select>
         <select value={fSeg} onChange={(e) => setFSeg(e.target.value)} aria-label="Segment">
           <option value="">All segments</option>
@@ -143,21 +145,21 @@ export function LabWiseTab({ rows, year, onOpenLab, onRaise, onReminder }) {
       {!shown.length ? (
         <div className="table-card" style={{ padding: 40, textAlign: "center", color: "var(--text-faint)" }}>{rows.length ? "No labs match these filters." : "No clients in this view."}</div>
       ) : (
-        <div className="table-card"><div className="table-scroll"><table className="child-mini cr-table no-resize">
+        <div className="table-card"><div className="table-scroll"><table className="child-mini cr-table cr-frozen no-resize">
           <thead><tr>
-            {head("lab", "Lab")}{head("csm", "CSM")}<th>Cycle · Credit</th>{head("tat", "Avg TAT / Credit", "num")}
+            {head("lab", "Lab", "cr-fz cr-fz0")}{head("csm", "CSM", "cr-fz cr-fz1")}<th className="cr-fz cr-fz2">Cycle · Credit</th>{head("tat", "Avg TAT / Credit", "num cr-fz cr-fz3")}
             {MONTH_NAMES.map((m) => <th key={m} className="cr-mhead">{m} {String(year).slice(2)}</th>)}
             {head("billed", `Billed ${year}`, "num")}{head("outstanding", "Outstanding", "num")}
           </tr></thead>
           <tbody>{shown.map((r) => (
             <tr key={r.id}>
-              <td className="cr-labcell">
+              <td className="cr-labcell cr-fz cr-fz0">
                 <span className="lab-name clickable" onClick={() => onOpenLab(r.id, "collections")}>{r.lab.name}</span>
                 <small>{[r.lab.labCode, r.lab.region, r.lab.city].filter(Boolean).join(" · ")}{r.outOfBook ? ` · ${r.lab.status}` : ""}</small>
               </td>
-              <td style={{ whiteSpace: "nowrap" }}>{r.csm || "—"}</td>
-              <td style={{ whiteSpace: "nowrap", fontSize: 11.5, color: "var(--text-dim)" }}>{r.lab.paymentCycle || "—"} · {r.creditDays ?? "—"}d</td>
-              <td className="num"><TatChip row={r} /></td>
+              <td className="cr-fz cr-fz1">{r.csm || "—"}</td>
+              <td className="cr-fz cr-fz2" style={{ fontSize: 11.5, color: "var(--text-dim)" }}>{cycleLabel(r.lab.paymentCycle)} · {r.creditDays ?? "—"}d</td>
+              <td className="num cr-fz cr-fz3"><TatChip row={r} /></td>
               {r.cells.map((c) => (
                 <td key={c.ym} className="cr-mcell">
                   <MonthCell cell={c} onClick={() => (c.kind === "raise" ? onRaise(r, c) : setOpen({ row: r, cell: c }))} />
@@ -168,8 +170,8 @@ export function LabWiseTab({ rows, year, onOpenLab, onRaise, onReminder }) {
             </tr>
           ))}</tbody>
           <tfoot><tr className="cr-total">
-            <td>Total · {shown.length} client{shown.length === 1 ? "" : "s"}</td><td /><td />
-            <td className="num">{totals.avgTat == null ? "—" : `${totals.avgTat.toFixed(1)} / ${totals.avgCredit?.toFixed(1) ?? "—"}`}</td>
+            <td className="cr-fz cr-fz0">Total · {shown.length} client{shown.length === 1 ? "" : "s"}</td><td className="cr-fz cr-fz1" /><td className="cr-fz cr-fz2" />
+            <td className="num cr-fz cr-fz3">{totals.avgTat == null ? "—" : `${totals.avgTat.toFixed(1)} / ${totals.avgCredit?.toFixed(1) ?? "—"}`}</td>
             {MONTH_NAMES.map((m, i) => {
               const inr = shown.reduce((s, r) => s + r.cells[i].amountINR, 0);
               return <td key={m} className="num">{inr ? <Money inr={inr} /> : "—"}</td>;
@@ -408,7 +410,7 @@ async function exportLabWise(rows, year) {
   ws.addRow(head).font = { bold: true };
   const usd = (inr) => Math.round(toUSD(inr, "Domestic"));
   rows.forEach((r) => {
-    const line = [r.lab.labCode || "", r.lab.name, r.csm || "", r.lab.region || "", r.lab.paymentCycle || "", r.creditDays ?? "", r.avgTat == null ? "" : Number(r.avgTat.toFixed(1))];
+    const line = [r.lab.labCode || "", r.lab.name, r.csm || "", r.lab.region || "", r.lab.paymentCycle ? cycleLabel(r.lab.paymentCycle) : "", r.creditDays ?? "", r.avgTat == null ? "" : Number(r.avgTat.toFixed(1))];
     r.cells.forEach((c) => {
       const words = c.kind === "paid" ? "Paid" : c.kind === "part" ? `Part paid · ${c.words}` : c.kind === "open" ? c.words : c.kind === "covered" ? "Covered" : c.kind === "raise" ? RAISE_STATUS : "";
       line.push(c.amountINR ? usd(c.amountINR) : "", c.amountINR ? Math.round(c.amountINR) : "", words);

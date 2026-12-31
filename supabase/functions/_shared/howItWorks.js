@@ -118,7 +118,8 @@ export const HOW_IT_WORKS = {
     explanation: [
       "Since Dec 4 2026, Expansion, Churn, MRR and Collections are four separate sections, and none of them updates another.",
       "MRR is entered by hand on Lab Details. A later sheet sync is planned to fill it in.",
-      "Invoices no longer move MRR. A recurring invoice (Monthly 1, Quarterly 3, Half-Yearly 6, Annual 12 months) still covers that many months from its date, and its monthly equivalent is shown for reference only.",
+      "Invoices no longer move MRR. A recurring invoice (Monthly 1, Quarterly 3, Half-Yearly 6, Annual 12 months, 2 / 3 / 4 / 5 years, or a custom number of years + months) still covers that many months from its date, and its monthly equivalent is shown for reference only.",
+      "A ROW lab's invoice printed in £ or € is entered as printed and converted to USD at the ECB rate of the invoice date, then that rate is locked for the invoice and its payments. A future-dated invoice uses the latest rate, marked estimated, and is re-priced at its own date's rate once that date arrives.",
       "Purchasing an add-on, adding its charges or Lost after Purchase doesn't change MRR.",
       "The one exception: when a CSM Lead confirms a full churn, the lab becomes Churned and its MRR is set to 0. Reversing that churn puts the previous MRR back.",
       "Billing mode: Consolidated counts the parent's own MRR and ignores the children's. Per-Branch (the default) sums the children's and ignores the parent's own.",
@@ -163,6 +164,8 @@ export const HOW_IT_WORKS = {
       "Collection TAT = days from the invoice date to the settlement date, for fully collected invoices that have a settlement date; a client's average is shown against its credit days (e.g. 12 / 15 = paid 12 days after the invoice on average, with 15 credit days).",
       "CSM-wise Summary: per CSM, billed, collected, outstanding, overdue, collection % (collected ÷ billed for invoices dated in the year), average TAT vs credit days, overdue labs and open \"Payment follow-up\" tasks. Status: Excellent = 90%+ and within credit days, On track = 80%+ and within credit days, At risk otherwise.",
       "Aging Analysis: every unpaid invoice today, by days past its due date: not due yet, 1–15, 16–29, 30–60, 61–90 and 90+ days. Follow-ups is the earlier Collections list, with Log Reminder.",
+      "A Part paid month also shows how many days it is overdue, counted from the invoice's due date.",
+      "Credit days can only be changed by a CSM Lead, Manager or Admin once the lab exists.",
       "None of this changes MRR: the report only reads invoices.",
     ],
     example: "An invoice on Oct 1 with 7 credit days is due Oct 7, and Oct 8 is 1 day overdue.",

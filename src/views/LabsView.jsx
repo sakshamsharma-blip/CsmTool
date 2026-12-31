@@ -1,3 +1,4 @@
+import { cycleLabel } from "../lib/invoiceRules";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSessionState } from "../lib/useSessionState";
 import { fmtINR, fmtUSD, fmtMoney, toINR, toUSD, segmentFor, SEG_BANDS } from "../lib/format";
@@ -225,7 +226,7 @@ export default function LabsView({ labs, viewer, onOpenAddDrawer, onOpenLab, ini
         <td className="mrr-cell" title="Share of Total MRR">{totalMRR > 0 ? `${((toINR(l.mrr, l.region) / totalMRR) * 100).toFixed(2)}%` : "—"}</td>
         <td><span className="seg-badge" style={{ background: seg.color }}>{seg.code}</span></td>
         <td>{l.creditDays ? `${l.creditDays} days` : "—"}</td>
-        <td>{l.paymentCycle || "—"}</td>
+        <td>{cycleLabel(l.paymentCycle)}</td>
         <td>{l.region}</td>
         <td>{l.labType || <span style={{ color: "var(--text-faint)" }}>—</span>}</td>
         <td><span className={`status-pill ${statusPillClass(l.status)}`}>{l.status}</span>

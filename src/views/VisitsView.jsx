@@ -324,7 +324,7 @@ export default function VisitsView({ labs: allLabs, viewer, idByName, onOpenLab,
         <div className="table-card" style={{ padding: "18px 20px", textAlign: "center", color: "var(--text-faint)", fontSize: 12.5 }}>No offline visits logged yet.</div>
       ) : (
         <div className="table-card"><Paginated items={recent}>{(pageRows) => (<div className="table-scroll"><table className="child-mini">
-          <thead><tr><th>Lab</th><th>City</th><th>Date</th><th>Notes</th><th>Sentiment</th><th></th></tr></thead>
+          <thead><tr><th>Lab</th><th>City</th><th>Date</th><th style={{ minWidth: 380 }}>Notes</th><th>Sentiment</th><th></th></tr></thead>
           <tbody>{pageRows.map((v) => {
             const lab = labsById[v.labId];
             const sentColor = v.sentiment === "Positive" ? "var(--ok)" : v.sentiment === "At Risk" ? "var(--bad)" : "var(--text-dim)";
@@ -333,7 +333,7 @@ export default function VisitsView({ labs: allLabs, viewer, idByName, onOpenLab,
                 <td className="lab-name clickable" onClick={() => onOpenLab(v.labId)}>{lab ? lab.name : v.labId}</td>
                 <td>{cityOf(v.labId) || "—"}</td>
                 <td style={{ fontSize: 11.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}>{new Date(v.visitDate + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</td>
-                <td style={{ fontSize: 12 }}>{v.notes || "—"}</td>
+                <td style={{ fontSize: 12 }}>{v.notes ? <NotesText text={v.notes} /> : "—"}</td>
                 <td>{v.sentiment ? <span style={{ fontSize: 11, fontWeight: 700, color: sentColor }}>{v.sentiment}</span> : "—"}</td>
                 <td><span className="icon-btn" title="Edit" onClick={() => openEdit(v)} style={{ cursor: "pointer" }}>✎</span></td>
               </tr>
@@ -499,6 +499,19 @@ export default function VisitsView({ labs: allLabs, viewer, idByName, onOpenLab,
           </div>
         </div>
       </Modal>
+    </div>
+  );
+}
+
+// Meeting notes (Dec 31 2026): keep the line breaks and bullet points as typed, wrap inside the column, show up to 6 lines
+// and "Show more" for the rest — so point-wise notes read clearly without a long row.
+function NotesText({ text }) {
+  const [open, setOpen] = useState(false);
+  const long = text.split("\n").length > 6 || text.length > 420;
+  return (
+    <div>
+      <div className={`notes-text${open ? "" : " notes-clamp"}`}>{text}</div>
+      {long && <button type="button" className="link-btn" onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</button>}
     </div>
   );
 }

@@ -11,11 +11,14 @@ const pickStyle = { width: "100%", border: "1px solid var(--border)", borderRadi
 // Side panel to add or edit one expansion. `row` = a row of buildExpansionItems, or null to add a Manual one.
 // Manual: everything is edited here. Feature: its name and module come from the template and its status is its Expansion stage,
 // so `onSaveFeature` sends a stage change through the usual comment dialog; here it adds the expected live date, description and charge.
-export default function ExpansionDrawer({ row, deal, labOptions, labsById, modules, saving, onClose, onSaveManual, onSaveFeature }) {
+// Delete (Dec 31 2026): a Manual deal (`canDeleteDeal`) or a feature purchase (`canDeletePurchase`, Lead / Admin) — asks for a
+// reason first, then `onDelete(reason)`.
+export default function ExpansionDrawer({ row, deal, labOptions, labsById, modules, saving, onClose, onSaveManual, onSaveFeature, onDelete, canDeleteDeal = false, canDeletePurchase = false }) {
   const isFeature = row?.kind === "Feature";
   const adding = !row;
   const r = row?.item?.r;
   const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState(null); // null | { reason }
   const [form, setForm] = useState({
     labId: deal?.labId || row?.labId || "",
     title: deal?.title || "",
@@ -196,7 +199,23 @@ export default function ExpansionDrawer({ row, deal, labOptions, labsById, modul
             {error && <div style={{ color: "var(--bad)", fontSize: 12 }}>{error}</div>}
           </div>
         </div>
+        {deleting && (
+          <div className="exp-delete">
+            <b>{isFeature ? `Delete the purchase of ${row.title}?` : `Delete the deal “${deal?.title || row?.title}”?`}</b>
+            <div className="hint">{isFeature
+              ? `Its purchase record and charge go, so Expansion MRR drops.${r?.pitch === "Purchased" ? " The feature goes back to Trial on the lab's Adoption tab." : ""}`
+              : "It's removed from Deals & Purchases and from Expansion MRR / One-time revenue."} Logged to Lab History.</div>
+            <textarea rows="2" value={deleting.reason} onChange={(e) => setDeleting({ reason: e.target.value })} placeholder="Why is it being deleted? (required)" aria-label="Reason for deleting" />
+            <span style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button className="btn btn-ghost" onClick={() => setDeleting(null)}>Keep it</button>
+              <button className="btn btn-danger" disabled={saving || !deleting.reason.trim()} onClick={() => onDelete(deleting.reason.trim())}>{saving ? "Deleting…" : "Delete"}</button>
+            </span>
+          </div>
+        )}
         <div className="drawer-foot">
+          {!adding && !deleting && ((isFeature && row.purchaseId && canDeletePurchase) || (!isFeature && deal && canDeleteDeal)) && (
+            <button className="btn btn-ghost exp-delete-btn" style={{ marginRight: "auto" }} onClick={() => setDeleting({ reason: "" })}>🗑 Delete {isFeature ? "purchase" : "deal"}</button>
+          )}
           <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" disabled={saving} onClick={save}>{saving ? "Saving…" : adding ? "Add Expansion" : "Update Expansion"}</button>
         </div>

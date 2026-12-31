@@ -4,7 +4,7 @@
 // currency prefixes, amounts with or without paise.
 
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
-const CUR = "(?:₹|\\$|Rs\\.?|INR|USD)?\\s*";
+const CUR = "(?:₹|\\$|£|€|Rs\\.?|INR|USD|GBP|EUR)?\\s*";
 const AMOUNT_PAISE = `${CUR}([\\d,]+\\.\\d{2})`;          // 1,234.00 — the normal Zoho format, tried first
 const AMOUNT_WHOLE = `${CUR}([\\d,]+(?:\\.\\d{1,2})?)`;   // 1,234 — fallback when there's no paise anywhere
 
@@ -51,14 +51,26 @@ export function parseInvoiceText(joined) {
   const isProRata = /Pro-?Rated\s*Invoice/i.test(flat) || /Invoice\s*Period\s*-/i.test(flat);
   // Billing period — only the invoice's own "Invoice For …" line counts (words like "annual" can appear anywhere
   // else). Otherwise typeDetected=false and the upload form starts from the lab's own Payment Cycle.
+  // Multi-year (Dec 31 2026): "Invoice for 2 year(s)" / "Invoice for 24 months" → Years2 … Years5.
+  const WORD = { two: 2, three: 3, four: 4, five: 5 };
+  const yearsM = flat.match(/Invoice\s*For\s*(\d|Two|Three|Four|Five)\s*Years?/i);
+  const monthsM = flat.match(/Invoice\s*For\s*(24|36|48|60)\s*Months/i);
+  const years = yearsM ? (WORD[yearsM[1].toLowerCase()] || Number(yearsM[1])) : monthsM ? Number(monthsM[1]) / 12 : null;
   const period =
-    /Invoice\s*For\s*((Twelve|12)\s*Months|One\s*Year)/i.test(flat) ? "Annual"
+    years >= 2 && years <= 5 ? `Years${years}`
+    : /Invoice\s*For\s*((Twelve|12)\s*Months|One\s*Year)/i.test(flat) ? "Annual"
     : /Invoice\s*For\s*((Six|6)\s*Months|Half[\s-]*Year)/i.test(flat) ? "HalfYearly"
     : /Invoice\s*For\s*((Three|3)\s*Months|(One\s*)?Quarter)/i.test(flat) ? "Quarterly"
     : /Invoice\s*For\s*One\s*Month/i.test(flat) ? "Monthly"
     : null;
   const invoiceType = isProRata ? "ProRata" : period || "Monthly";
   const typeDetected = isProRata || !!period;
+
+  // The currency the invoice is printed in, from the symbol / code on its Total line (else in the text): £ / GBP, € / EUR,
+  // $ / USD, ₹ / Rs / INR. null when none is found (the form then keeps the lab's own currency).
+  const totalLine = cleaned.match(/(?<!Sub\s?)Total\s*:?\s*(₹|\$|£|€|Rs\.?|INR|USD|GBP|EUR)/i);
+  const code = (t) => (/£|GBP/i.test(t) ? "GBP" : /€|EUR/i.test(t) ? "EUR" : /\$|USD/i.test(t) ? "USD" : /₹|Rs|INR/i.test(t) ? "INR" : null);
+  const currency = totalLine ? code(totalLine[1]) : /Pound\s*Sterling/i.test(cleaned) ? "GBP" : /\bEuros?\b/i.test(cleaned) ? "EUR" : null;
 
   const invoiceDate = toIsoDate(dateRaw);
   const missing = [];
@@ -68,7 +80,7 @@ export function parseInvoiceText(joined) {
   if (total == null) missing.push("total");
 
   return {
-    invoiceNumber: invoiceNumber || "", invoiceDate, subTotal, total, invoiceType, typeDetected,
+    invoiceNumber: invoiceNumber || "", invoiceDate, subTotal, total, invoiceType, typeDetected, currency,
     extractedOk: missing.length === 0, missing, textLength: cleaned.length,
   };
 }

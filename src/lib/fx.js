@@ -84,3 +84,32 @@ export async function refreshUsdInrRate() {
   }
   return currentRate;
 }
+
+// ---- the rate on a given day (decision Dec 31 2026) ----
+// £ / € invoices are converted to USD at the ECB rate of the INVOICE DATE. Frankfurter keeps every past day's rate; a
+// weekend or holiday returns the last working day before it. A date still in the future has no rate yet, so the latest
+// one is returned with `estimated: true` (the invoice is re-priced at its own day's rate once that day arrives).
+// Returns { rate, date, estimated } — `date` is the day the rate is actually for.
+const dayRateCache = {};
+export async function fetchRateOn(from, to, isoDate, today) {
+  if (from === to) return { rate: 1, date: isoDate, estimated: false };
+  const future = !isoDate || (today && isoDate > today);
+  const key = `${from}-${to}-${future ? "latest" : isoDate}`;
+  if (dayRateCache[key]) return dayRateCache[key];
+  const path = future ? "latest" : isoDate;
+  let lastErr = null;
+  for (const host of ["https://api.frankfurter.dev/v1", "https://api.frankfurter.app"]) {
+    try {
+      const res = await fetch(`${host}/${path}?from=${from}&to=${to}`);
+      if (!res.ok) throw new Error(`rate fetch failed (${res.status})`);
+      const data = await res.json();
+      const rate = data?.rates?.[to];
+      if (rate && Number.isFinite(rate)) {
+        const out = { rate, date: data.date || isoDate, estimated: future };
+        dayRateCache[key] = out;
+        return out;
+      }
+    } catch (err) { lastErr = err; }
+  }
+  throw new Error(`Couldn't get the ${from}→${to} rate${future ? "" : ` for ${isoDate}`} — check the connection and try again. (${lastErr?.message || "no rate"})`);
+}

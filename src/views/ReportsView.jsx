@@ -77,7 +77,9 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
     const csmsInScope = teamAll || !isHead ? csmNames.filter((n) => teamAll || n === scopeCsm) : [scopeCsm].filter(Boolean);
     // Someone with no labs assigned (e.g. an Admin, or a new CSM) isn't shown as an empty column.
     const withLabs = new Set(breakdownLabs.map((l) => l.csm));
-    const cols = (teamAll ? csmNames : csmsInScope).filter((c) => withLabs.has(c));
+    // Disabled CSMs get no column (Dec 31 2026) — their old labs are churned / transferred at $0 anyway.
+    const active = new Set(viewer.csmsWithLabs || []);
+    const cols = (teamAll ? csmNames : csmsInScope).filter((c) => withLabs.has(c) && active.has(c));
     const grid = {};
     SEGMENTS.forEach((seg) => { grid[seg] = {}; cols.forEach((c) => { grid[seg][c] = 0; }); });
     breakdownLabs.forEach((l) => {
@@ -104,7 +106,7 @@ export default function ReportsView({ labs: allLabs, modules = [], viewer, idByN
     const countGrandTotal = cols.reduce((s, c) => s + countColTotals[c], 0);
 
     return { cols, grid, colTotals, grandTotal, countGrid, countColTotals, countGrandTotal };
-  }, [breakdownLabs, csmNames, teamAll, isHead, scopeCsm]);
+  }, [breakdownLabs, csmNames, teamAll, isHead, scopeCsm, viewer.csmsWithLabs]);
 
   // CSM share of the whole book (Nov 2026): clients handled (parent labs, by the parent's CSM) and revenue handled (each
   // client's group MRR, by the parent's CSM — same numbers as the segment matrix), as % of the company total. The
